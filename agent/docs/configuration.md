@@ -156,6 +156,10 @@ do not configure. It can be left out if every role has an entry.
 
 ### Open-weight models
 
+The [recommended model configurations](../examples/models/) show the settings
+for each covered release. These files are optional. Managed deployments already
+select the defaults below.
+
 Select a model as usual. For each role, the native agent checks `profile_model`
 when available and otherwise uses `model`. It matches the complete release name
 after the last slash, ignoring capitalization. For example, `GLM-5.3-Flash`,
@@ -192,12 +196,25 @@ The agent switches schemas at most once per planning call or execution step.
 Retries use the existing request and retry limits. Local validation and
 approvals still apply.
 
-Custom deployments can override individual defaults on the model entry.
-`coordinate_scale` accepts `"pixels"` or an integer from 1 to 1000000.
-Use 1 for fractional coordinates. Optional boolean fields are `flat_actions`,
-`constrained_planner_schema`, `repair_json_arguments`, `omit_tool_patterns`,
-`parallel_tool_calls` and `force_tool_calls`. Setting `force_tool_calls = false`
-allows automatic tool choice. The agent still validates the result.
+#### Compatibility settings
+
+Leave a setting out to follow the selected model's defaults. Explicit values
+override automatic matching for that role. Use a new task when changing settings.
+
+| Setting | Behavior |
+| --- | --- |
+| `coordinate_scale` | Use `"pixels"` for screenshot pixels or an integer from 1 to 1000000 for the grid maximum. Use 1 for fractional coordinates. |
+| `flat_actions` | `true` advertises a single action object with an `action` selector. `false` keeps the action union and disables automatic flattening. |
+| `omit_tool_patterns` | `true` removes regexes from advertised schemas. `false` keeps them even after a rejection. Local validation still applies. |
+| `constrained_planner_schema` | `true` advertises required fields for new steps and limits skill choices to available skills. |
+| `repair_json_arguments` | `true` decodes JSON strings where a tool expects an array or object. Text fields and MCP arguments are unchanged. |
+| `parallel_tool_calls` | `false` asks the provider to disable parallel tool calls. This is independent of task concurrency. |
+| `force_tool_calls` | `false` allows automatic tool choice. `true` lets the agent require tool calls when supported by the endpoint. |
+
+For example, the [Qwen4 configuration](../examples/models/qwen4-35b-a3b.toml)
+leaves `omit_tool_patterns` unset so the agent can retry if the server rejects
+regexes. The [Nemotron configuration](../examples/models/nemotron-3.5-super-vl.toml)
+leaves `force_tool_calls` unset so the endpoint determines the default.
 
 Finish active tasks before switching coordinate units or upgrading a pixel-based
 task to a model that now uses a grid. The agent rejects incompatible checkpoints

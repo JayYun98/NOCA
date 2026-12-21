@@ -124,6 +124,11 @@ For example, `GLM-5.3-Flash` and `team/models/glm-5.3-flash` match the same rele
 Each role resolves independently without a setup command or test request.
 GPT, Opus, Gemini, Qwen3.8 and unknown IDs keep their existing defaults.
 
+See the [recommended model configurations](https://github.com/NVIDIA/NOCA/tree/main/agent/examples/models)
+for optional standalone TOML examples. Managed deployments select these settings
+automatically. If you copy settings into an existing model entry, remove the
+overrides when switching models.
+
 Other releases in the Qwen3 and Qwen4 (except Qwen3.8), DeepSeek, Kimi, GLM,
 Gemma and Nemotron families keep their original first request. The agent
 can decode a JSON string when a tool field requires an array or object.

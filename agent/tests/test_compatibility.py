@@ -3,8 +3,10 @@
 
 """Exercise the default path through the real SDK, including managed aliases."""
 
+from dataclasses import asdict
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -16,7 +18,7 @@ from pydantic_ai.tools import ToolDefinition
 from noca_agent.audit import AuditHooks
 from noca_agent.clients import ServiceClients
 from noca_agent.compatibility import ModelCompatibility, compatibility
-from noca_agent.config import ModelSettings, Settings, load_settings
+from noca_agent.config import ROLES, ModelSettings, Settings, load_settings
 from noca_agent.executor import configured_model, execute_step
 from noca_agent.interaction_models import RefTarget
 from noca_agent.planner import Plan, create_plan
@@ -28,6 +30,34 @@ def entry(identity, **kwargs):
 
 
 class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recommended_configs_match_automatic_selection(self):
+        examples = Path(__file__).resolve().parents[1] / "examples" / "models"
+        paths = sorted(examples.glob("*.toml"))
+        self.assertTrue(paths)
+        index = (examples / "README.md").read_text(encoding="utf-8")
+        self.assertCountEqual([path.name for path in paths], re.findall(r"\]\(([^)]+\.toml)\)", index))
+        defaults = ModelCompatibility()
+        for path in paths:
+            with self.subTest(example=path.name), tempfile.TemporaryDirectory() as state:
+                settings = load_settings(path, environ={}, state_dir=Path(state))
+                settings.validate_execution()
+                model = settings.models["default"]
+                self.assertEqual(path.stem, model.model.rsplit("/", 1)[-1].lower())
+                automatic = ModelSettings(model=model.model, base_url=model.base_url)
+                expected = compatibility(automatic)
+                self.assertTrue(expected.repair_json_arguments)
+                # Automatic matching must not hide a missing setting in the example.
+                overrides = {key: value for key, value in asdict(expected).items()
+                             if key in ModelSettings.model_fields and value != getattr(defaults, key)}
+                self.assertEqual(model.model_dump(exclude_unset=True),
+                                 {"model": model.model, "base_url": model.base_url, **overrides})
+                for role in ROLES:
+                    self.assertEqual(settings.compatibility_for(role), expected)
+                for planning in (True, False):
+                    body, _ = await self._request(model, planning=planning, stringified=True)
+                    reference, _ = await self._request(automatic, planning=planning, stringified=True)
+                    self.assertEqual(body, reference)
+
     def test_role_fallback_and_switching_the_upstream_never_modify_an_alias(self):
         planner = entry("anthropic:claude-opus-5-5")
         general = entry("local:nvidia/Gemma-4-31B-IT-NVFP4")

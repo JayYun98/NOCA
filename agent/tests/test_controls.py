@@ -401,13 +401,22 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
         await self._state_bound_action_approval(change_root=True)
 
     async def test_grid_action_approval_restores_the_observed_capture(self):
+        self.settings.models["computer_use"] = self.settings.models["default"].model_copy(
+            update={"coordinate_scale": 1000})
         await self._state_bound_action_approval(grid=True)
+
+    async def test_recommended_configs_require_approval_before_clicking(self):
+        examples = Path(__file__).resolve().parents[1] / "examples" / "models"
+        for path in sorted(examples.glob("*.toml")):
+            with self.subTest(example=path.name):
+                self.settings = load_settings(path, environ={}, state_dir=self.root / path.stem)
+                self.store = Store(self.settings.state_dir, create=True)
+                self.plan_calls = 0
+                grid = self.settings.model_for("computer_use").coordinate_scale == 1000
+                await self._state_bound_action_approval(grid=grid)
 
     async def _state_bound_action_approval(self, change_root=False, grid=False):
         self.plans[0]["steps"][0]["profile"] = "computer_use"
-        if grid:
-            self.settings.models["computer_use"] = self.settings.models["default"].model_copy(
-                update={"coordinate_scale": 1000})
         self.settings.parser.enabled = True
         self.settings.parser.base_url = "https://parser.example"
         clicks = []
@@ -466,8 +475,8 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["status"], "succeeded", final["final"])
         self.assertEqual(len(clicks), 1)
         self.assertEqual(clicks[0]["state_id"], observed_state)
-        if grid:
-            self.assertEqual(clicks[0]["actions"][0]["target"]["point"], {"space": "capture_px", "x": 598, "y": 309})
+        x, y = (598, 309) if grid else (0, 0)
+        self.assertEqual(clicks[0]["actions"][0]["target"]["point"], {"space": "capture_px", "x": x, "y": y})
 
     async def test_model_api_change_rejects_resume_and_chat_keeps_old_fingerprint(self):
         self.planner_question = True
