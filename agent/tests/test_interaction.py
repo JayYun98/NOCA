@@ -83,6 +83,46 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         await interaction.computer_action("state_test", actions, idempotency_key="grid")
         self.assertEqual(self.requests[-2].content, self.requests[-1].content)
 
+    async def test_executor_and_client_must_agree_on_screenshot_units(self):
+        self.settings = self.settings.model_copy(deep=True)
+        self.grid_model()
+        with self.assertRaisesRegex(ValueError, "same coordinate scale"):
+            await self.run_step(lambda *_: self.fail("must reject before planning a click"), profile="computer_use")
+        self.assertEqual(self.requests, [])
+
+    async def test_direct_approval_cannot_change_screenshot_units_on_resume(self):
+        from noca_agent.store import decode_result, encode_result
+
+        action = {"action": "click", "target": point(467, 386)}
+        args = {"state_id": "state_test", "actions": [action]}
+        for initial, changed, expected in (("pixels", (1000,), point(467, 386)),
+                                           (1000, ("pixels", 500), point(598, 309))):
+            with self.subTest(initial=initial):
+                self.requests.clear()
+                self.response = screenshot()
+                self.grid_model(initial)
+                calls = iter([ToolCallPart("computer", {"action": "screenshot"}, "observe"),
+                              ToolCallPart("computer_action", args, "click")])
+                pending = await self.run_step(
+                    lambda *_: ModelResponse(parts=[next(calls)]), profile="computer_use",
+                    approval_required=lambda tool, _: tool == "computer_action")
+                self.assertEqual(pending.status, "awaiting_input", pending.error)
+                saved = decode_result(encode_result(pending))
+                if initial == "pixels":
+                    self.assertNotIn("coordinate_scale", saved.human_request.approvals[0])
+                resume = dict(profile="computer_use", history=saved.history, observations=saved.observations,
+                              approval_request=saved.human_request, approval_decisions={"click": True})
+                for scale in changed:
+                    self.grid_model(scale)
+                    with self.assertRaisesRegex(ValueError, "Approval must match"):
+                        await self.run_step(lambda *_: self.fail("approval must be rejected"), **resume)
+                self.assertEqual([r.url.path for r in self.requests], ["/screenshot/"])
+                self.grid_model(initial)
+                self.response = action_result()
+                result = await self.run_step(lambda messages, _: self.finish(messages), **resume)
+                self.assertEqual(result.status, "completed", result.error)
+                self.assertEqual(json.loads(self.requests[-1].content)["actions"][0]["target"], expected)
+
     async def test_unit_grid_and_one_pixel_region_at_the_far_edge(self):
         self.grid_model(1)
         await self.clients.interaction.computer()

@@ -388,7 +388,10 @@ class Orchestrator:
             # Check every continuation before consuming responses or launching siblings.
             for step_id, result in self.continuations.items():
                 try:
-                    pending = pending_approvals(result.history, step_id, result.profile)
+                    pending = pending_approvals(
+                        result.history, step_id, result.profile,
+                        coordinate_scale=self.settings.compatibility_for(result.profile).coordinate_scale,
+                    )
                 except ValueError as error:
                     raise StoreError("invalid_continuation") from error
                 expected = result.human_request.approvals if result.human_request else []

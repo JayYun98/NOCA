@@ -694,7 +694,7 @@ def close_unresolved_calls(messages, step_id, profile, in_flight=None):
         ) for call in calls]))
 
 
-def pending_approvals(history, step_id, profile):
+def pending_approvals(history, step_id, profile, *, coordinate_scale: int | None = None):
     """Describe unresolved calls so execution and managed resume validate the same history."""
     pending = {}
     for message in history or []:
@@ -705,9 +705,16 @@ def pending_approvals(history, step_id, profile):
                 pending[part.tool_call_id] = part
             elif isinstance(part, (ToolReturnPart, RetryPromptPart)) and part.tool_call_id:
                 pending.pop(part.tool_call_id, None)
-    return [{"call_id": call.tool_call_id, "tool": call.tool_name,
-             "args": deepcopy(call.args_as_dict()), "step_id": step_id, "profile": profile}
-            for call in pending.values()]
+    approvals = []
+    for call in pending.values():
+        approval = {"call_id": call.tool_call_id, "tool": call.tool_name,
+                    "args": deepcopy(call.args_as_dict()), "step_id": step_id, "profile": profile}
+        # The same arguments can point to different pixels on another grid.
+        # Legacy approvals have no scale and remain valid only in pixel mode.
+        if call.tool_name == "computer_action" and coordinate_scale is not None:
+            approval["coordinate_scale"] = coordinate_scale
+        approvals.append(approval)
+    return approvals
 
 
 async def execute_step(
@@ -746,12 +753,18 @@ async def execute_step(
     history, usage and pending operations, consume approvals once, and decide task success.
     The required approval policy is trusted application code, never model output.
     For approval continuation, supply the saved request/history and a boolean decision
-    for every call. Decisions apply only to the exact saved step, profile and arguments.
+    for every call. Decisions apply only to the saved step, profile, arguments and coordinate units.
     An interrupted tool call must be reconciled before its history can be resumed.
     """
     if not callable(approval_required):
         raise ValueError("An explicit approval policy is required")
-    pending = pending_approvals(history, step_id, profile)
+    if profile not in PROFILE_INSTRUCTIONS:
+        raise ValueError("Unknown execution profile")
+    compat = settings.compatibility_for(profile)
+    scale = compat.coordinate_scale if profile == "computer_use" else None
+    if profile == "computer_use" and scale != clients.interaction.coordinate_scale:
+        raise ValueError("Executor and computer client must use the same coordinate scale")
+    pending = pending_approvals(history, step_id, profile, coordinate_scale=scale)
     deferred_results = None
     if approval_request is not None or approval_decisions is not None:
         if (
@@ -764,15 +777,13 @@ async def execute_step(
             or any(type(value) is not bool for value in approval_decisions.values())
         ):
             raise ValueError(
-                "Approval must match every pending call, its arguments, step and profile"
+                "Approval must match every pending call, its arguments, step, profile and coordinate units"
             )
         deferred_results = DeferredToolResults(approvals=approval_decisions)
     elif pending:
         raise ValueError(
             "History contains unresolved calls; reconcile outcomes or human input before resuming"
         )
-    if profile not in PROFILE_INSTRUCTIONS:
-        raise ValueError("Unknown execution profile")
     if not step_id.strip() or not instructions.strip():
         raise ValueError("Step ID and instructions must not be blank")
     if request_budget is not None and (type(request_budget) is not int or request_budget < 0):
@@ -793,10 +804,8 @@ async def execute_step(
     hooks = _RunHooks(limit, workspace.resolve() / "artifacts", clients, cancel, approval_required,
                       on_request, on_substep, substeps, substep_limit, audit, before_prediction, retry,
                       budget_notice)
-    compat = settings.compatibility_for(profile)
     hooks.compatibility = compat
     hooks.repair_json_arguments = compat.repair_json_arguments
-    scale = compat.coordinate_scale if profile == "computer_use" else None
     hooks.observations = list(observations or [])
     if scale and hooks.observations:
         clients.interaction.restore_geometry(hooks.observations)
@@ -1017,7 +1026,7 @@ async def execute_step(
                     human = HumanRequest(
                         "request-" + uuid4().hex,
                         "Approve or deny these tool calls before continuing.",
-                        pending_approvals(result.all_messages(), step_id, profile),
+                        pending_approvals(result.all_messages(), step_id, profile, coordinate_scale=scale),
                     )
                     from .mcp_relay_transport import publish_approvals
                     await publish_approvals(settings, human)
