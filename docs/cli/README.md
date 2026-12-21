@@ -141,6 +141,9 @@ noca sandbox log abc123
 # Or print persisted task events for native and Codex sandboxes
 noca task logs abc123 --task-id demo-task --limit 100
 
+# Poll events after the last sequence received (use --after 0 to start)
+noca task events abc123 --task-id demo-task --after 1000 --limit 100
+
 # Tear down when done
 noca sandbox destroy abc123
 ```
@@ -379,7 +382,7 @@ See [docs/cli-protocol-spec.md](../cli-protocol-spec.md) for the implemented tas
 | **Task (protocol-stable)** | |
 | `noca task start <target> --task-id <id> [--query "..."]` | Start or resume a persisted agent task |
 | `noca task status <target> --task-id <id>` | Query persisted task state |
-| `noca task events <target> --task-id <id> [--limit N]` | Read persisted task events |
+| `noca task events <target> --task-id <id> [--after SEQ] [--limit N]` | Read persisted task events; with `--after`, return sequences strictly greater than SEQ in ascending order and the first N matches; otherwise return the latest N. Omit `--limit` for all matches. Resume from the last returned sequence, which may have gaps |
 | `noca task logs <target> --task-id <id> [--limit N]` | Read persisted task log events |
 | `noca task stop <target> --task-id <id>` | Stop a running task cooperatively |
 | `noca task session start <target> [--session-id <id>] [--force]` | Start a Lite session |

@@ -158,11 +158,23 @@ func (c *Client) Result(ctx context.Context, target, taskID, runsDir string) (js
 }
 
 func (c *Client) Events(ctx context.Context, target, taskID string, limit int, runsDir string) (json.RawMessage, error) {
-	return c.nativeEvents(ctx, target, taskID, limit, runsDir)
+	return c.nativeEvents(ctx, target, taskID, limit, runsDir, nil)
+}
+
+// EventsAfter returns events strictly after the cursor in ascending sequence order.
+// A positive limit selects the first matching events; zero returns all matches.
+func (c *Client) EventsAfter(ctx context.Context, target, taskID string, after, limit int, runsDir string) (json.RawMessage, error) {
+	if after < 0 {
+		return nil, fmt.Errorf("event cursor must be a non-negative integer")
+	}
+	if limit < 0 {
+		return nil, fmt.Errorf("event limit must be non-negative")
+	}
+	return c.nativeEvents(ctx, target, taskID, limit, runsDir, &after)
 }
 
 func (c *Client) Logs(ctx context.Context, target, taskID, runsDir, agentRuntime string, limit int) (string, error) {
-	raw, err := c.nativeEvents(ctx, target, taskID, limit, runsDir)
+	raw, err := c.nativeEvents(ctx, target, taskID, limit, runsDir, nil)
 	return string(raw), err
 }
 

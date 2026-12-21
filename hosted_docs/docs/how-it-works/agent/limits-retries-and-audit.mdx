@@ -40,7 +40,7 @@ Tool failures are handled by what the tool could have changed:
 
 ## Audit trace
 
-Every model and tool exchange is recorded in the task's event log, in the sandbox's task store. No external tracing service is needed. Read it with `noca task events <sandbox> --task-id <id>`; `--limit N` returns the most recent N events, in `seq` order, and without it you get the whole log. See [Tasks](/docs/cua-task-management#logs-and-recovery). The trace is a log, not a token stream, and the audit fields sit under each event's `data`.
+Model and tool exchanges are recorded in the sandbox's task store, with audit fields under each event's `data`. Read the full log with `noca task events <sandbox> --task-id <id>`, or add `--limit N` for the latest N events. For [incremental polling](/docs/cua-task-management#poll-for-new-events), add `--after SEQ`; the limit then selects the first N newer events.
 
 Events with `kind = "audit"` include a UTC timestamp, the phase (`planner`, `executor`, `vision`, `compaction`, or `assessment`), the step ID when there is one, a request ID, and a turn number. Executor turns are cumulative substep numbers; planner and vision turn numbers are local to each invocation, so use the request ID to tell invocations apart.
 
