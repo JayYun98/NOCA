@@ -117,7 +117,29 @@ class ReportTests(unittest.TestCase):
             {"run": "c", "benchmark": "1.0", "mode": "full", "start": "2026-11-20T00:00:00+00:00", "report": "c"},
             {"run": "d", "benchmark": "2.1", "mode": "full", "start": "2026-11-30T00:00:00+00:00", "report": "d"},
         ]
+        for entry in index:
+            entry["evaluation_models"] = rep.evaluation_models(run)
         self.assertEqual(rep.previous_entry(index, run)["run"], "b")
+
+    def test_evaluation_models_define_the_21_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_run(Path(tmp))
+            run = load_run(root, "2.1")
+            fixed = load_run(root, "1.0")
+        earlier = {"run": "baseline", "mode": "full", "benchmark": "2.1", "start": "2026-10-01"}
+        legacy = dict(earlier, evaluation_models=rep.evaluation_models(run))
+        run.settings.update(OSWORLD_AGENT_MODEL="astra-openrouter", OSWORLD_EVAL_MODEL_NAME="openai/gpt-6.2-sol",
+                            OSWORLD_USER_SIM_MODEL="openai/gpt-6.1-terra")
+        models = {"judge": "openai/gpt-6.2-sol", "simulator": "openai/gpt-6.1-terra"}
+        index = [earlier, legacy, dict(earlier, evaluation_models=dict(models, judge="other")),
+                 dict(earlier, evaluation_models=dict(models, simulator="other"))]
+        self.assertIsNone(rep.previous_entry(index, run))
+        compatible = dict(earlier, evaluation_models=models)
+        self.assertEqual(rep.previous_entry(index + [compatible], run), compatible)
+        del run.settings["OSWORLD_USER_SIM_MODEL"]
+        self.assertIsNone(rep.previous_entry([earlier], run))
+        old_10 = dict(earlier, benchmark="1.0")
+        self.assertEqual(rep.previous_entry([old_10], fixed), old_10)
 
     def test_render_has_every_section_and_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
