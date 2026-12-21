@@ -267,9 +267,12 @@ func (c *Client) nativeEventPage(ctx context.Context, target, taskID, runsDir st
 	return page.Events, nil
 }
 
-func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit int, runsDir string) (json.RawMessage, error) {
+func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit int, runsDir string, cursor *int) (json.RawMessage, error) {
 	events := make([]map[string]any, 0)
 	after := 0
+	if cursor != nil {
+		after = *cursor
+	}
 	for {
 		page, err := c.nativeEventPage(ctx, target, taskID, runsDir, after)
 		if err != nil {
@@ -279,7 +282,11 @@ func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit 
 			events = append(events, map[string]any{"seq": event.Seq, "kind": event.Kind, "type": event.Kind, "data": event.Data, "workflow_context": map[string]any{"task_id": taskID}})
 			after = event.Seq
 		}
-		if limit > 0 && len(events) > limit {
+		if cursor != nil && limit > 0 && len(events) >= limit {
+			events = events[:limit]
+			break
+		}
+		if cursor == nil && limit > 0 && len(events) > limit {
 			events = events[len(events)-limit:]
 		}
 		if len(page) < 1000 {

@@ -535,3 +535,93 @@ func TestCodexLiteCommandsDoNotExecuteLegacyRuntime(t *testing.T) {
 		})
 	}
 }
+
+func TestEventsAfterPagination(t *testing.T) {
+	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
+		for _, tt := range []struct {
+			name                             string
+			after, limit, count, first, last int
+			cursors                          string
+		}{
+			{"beginning", 0, 1, 1, 1, 1, "[0]"},
+			{"first match", 1000, 1, 1, 1001, 1001, "[1000]"},
+			{"next match", 1001, 1, 1, 1002, 1002, "[1001]"},
+			{"empty", 1002, 1, 0, 0, 0, "[1002]"},
+			{"past end", 2000, 0, 0, 0, 0, "[2000]"},
+			{"all", 0, 0, 1002, 1, 1002, "[0 1000]"},
+			{"all after", 1000, 0, 2, 1001, 1002, "[1000]"},
+			{"page boundary", 0, 1000, 1000, 1, 1000, "[0]"},
+			{"across pages", 0, 1001, 1001, 1, 1001, "[0 1000]"},
+		} {
+			t.Run(runtime+"/"+tt.name, func(t *testing.T) {
+				var cursors []string
+				client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+					_, rest := nativeTestCommand(args)
+					cursors = append(cursors, nativeFlagValue(rest, "--after"))
+					return nativePaginationTestPage(args)
+				})}
+				raw, err := client.EventsAfter(t.Context(), "sbx", "t1", tt.after, tt.limit, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var data struct {
+					Events []nativeEvent `json:"events"`
+				}
+				if err := json.Unmarshal(raw, &data); err != nil {
+					t.Fatal(err)
+				}
+				if data.Events == nil || len(data.Events) != tt.count {
+					t.Fatalf("events = %s", raw)
+				}
+				if tt.count > 0 && (data.Events[0].Seq != tt.first || data.Events[tt.count-1].Seq != tt.last) {
+					t.Fatalf("events = %s", raw)
+				}
+				if fmt.Sprint(cursors) != tt.cursors {
+					t.Fatalf("cursors = %v, want %s", cursors, tt.cursors)
+				}
+			})
+		}
+	}
+}
+
+func TestEventsAfterSequenceGaps(t *testing.T) {
+	var cursors []string
+	client := &Client{AgentRuntime: sandboxpkg.RuntimeNative, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+		_, rest := nativeTestCommand(args)
+		after := nativeFlagValue(rest, "--after")
+		cursors = append(cursors, after)
+		if after == "2000" {
+			return nativeResponse(`{"events":[{"seq":2007,"kind":"progress","data":{}}]}`), nil
+		}
+		items := make([]string, 1000)
+		for i := range items {
+			items[i] = fmt.Sprintf(`{"seq":%d,"kind":"progress","data":{}}`, (i+1)*2)
+		}
+		return nativeResponse(`{"events":[` + strings.Join(items, ",") + `]}`), nil
+	})}
+	raw, err := client.EventsAfter(t.Context(), "sbx", "t1", 0, 1001, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct {
+		Events []nativeEvent `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Events) != 1001 || data.Events[1000].Seq != 2007 || fmt.Sprint(cursors) != "[0 2000]" {
+		t.Fatalf("events=%s cursors=%v", raw, cursors)
+	}
+}
+
+func TestEventsAfterRejectsNegativeArguments(t *testing.T) {
+	client := &Client{Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+		t.Fatalf("unexpected exec: %v", args)
+		return openshell.Result{}, nil
+	})}
+	for _, args := range [][2]int{{-1, 0}, {0, -1}} {
+		if _, err := client.EventsAfter(t.Context(), "sbx", "t1", args[0], args[1], ""); err == nil {
+			t.Fatal("negative argument accepted")
+		}
+	}
+}

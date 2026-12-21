@@ -831,16 +831,19 @@ Subcommands: `events`, `feedback`, `inject`, `list`, `logs`, `pause`, `respond`,
 
 ### task events
 
-Read persisted task events. --task-id is required. If --limit is provided, it must be a positive integer.
+Read persisted events in ascending `seq` order. Omit `--limit` for all matching events.
 
 ```text
-noca task events <target> --task-id <id> [--limit N] [flags]
+noca task events <target> --task-id <id> [--after SEQ] [--limit N] [flags]
 ```
 
 | Option | Meaning and default |
 | --- | --- |
-| `--limit int` | Return only the most recent N events (must be positive if provided) |
+| `--after int` | Return events strictly after SEQ. Must be non-negative; 0 starts at the beginning. |
+| `--limit int` | Return the first N matches with `--after`, or the latest N without it. Must be positive. |
 | `--task-id string` | Stable harness task identifier (required) |
+
+Poll from the last returned `seq`; keep the cursor unchanged when `events` is empty. See [Polling](/docs/cua-task-management#poll-for-new-events).
 
 ### task feedback
 
