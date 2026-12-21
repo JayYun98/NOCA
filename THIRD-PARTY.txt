@@ -42,11 +42,11 @@ ubuntu: libcbor0.10 0.10.2-1.2ubuntu2 — LicenseRef-Ubuntu-libcbor-0.10.2-1.2ub
 ubuntu: libedit2 3.1-20230828-1build1 — LicenseRef-Ubuntu-libedit-3.1-20230828-1build1
 ubuntu: libexpat1 2.6.1-2ubuntu0.9 — LicenseRef-Ubuntu-expat-2.6.1-2ubuntu0.9
 ubuntu: libfido2-1 1.14.0-1build3 — LicenseRef-Ubuntu-libfido2-1.14.0-1build3
-ubuntu: libgssapi-krb5-2 1.20.1-6ubuntu2.12 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12
-ubuntu: libk5crypto3 1.20.1-6ubuntu2.12 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12
+ubuntu: libgssapi-krb5-2 1.20.1-6ubuntu2.13 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13
+ubuntu: libk5crypto3 1.20.1-6ubuntu2.13 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13
 ubuntu: libkeyutils1 1.6.3-3build1 — LicenseRef-Ubuntu-keyutils-1.6.3-3build1
-ubuntu: libkrb5-3 1.20.1-6ubuntu2.12 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12
-ubuntu: libkrb5support0 1.20.1-6ubuntu2.12 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12
+ubuntu: libkrb5-3 1.20.1-6ubuntu2.13 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13
+ubuntu: libkrb5support0 1.20.1-6ubuntu2.13 — LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13
 ubuntu: libpython3.12-minimal 3.12.3-1ubuntu0.18 — LicenseRef-Ubuntu-python3.12-3.12.3-1ubuntu0.18
 ubuntu: libpython3.12-stdlib 3.12.3-1ubuntu0.18 — LicenseRef-Ubuntu-python3.12-3.12.3-1ubuntu0.18
 ubuntu: libpython3-stdlib 3.12.3-0ubuntu2.1 — LicenseRef-Ubuntu-python3-defaults-3.12.3-0ubuntu2.1
@@ -2223,7 +2223,7 @@ License: ISC
 
 
 ========================================================================
-LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12
+LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13
 ========================================================================
 This package was debianized by Sam Hartman <hartmans@permabit.com> on
 Thu, 19 Oct 2000 16:05:06 -0400.
@@ -46431,7 +46431,7 @@ That's all there is to it!
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/doc/copyright.rst
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/doc/copyright.rst
 ========================================================================
 Copyright
 =========
@@ -46444,7 +46444,7 @@ information.
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/doc/html/copyright.html
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/doc/html/copyright.html
 ========================================================================
 
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
@@ -46584,7 +46584,7 @@ information.</p>
 </html>
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/doc/notice.rst
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/doc/notice.rst
 ========================================================================
 Copyright |copy| 1985-2022 by the Massachusetts Institute of Technology.
 
@@ -47830,7 +47830,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/plugins/preauth/spake/AUTHORS
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/src/plugins/preauth/spake/AUTHORS
 ========================================================================
 # This is the official list of fiat-crypto authors for copyright purposes.
 # This file is distinct from the CONTRIBUTORS files.
@@ -47851,7 +47851,7 @@ Massachusetts Institute of Technology
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/include/copyright.h
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/src/include/copyright.h
 ========================================================================
 /* -*- mode: c; c-basic-offset: 4; indent-tabs-mode: nil -*- */
 /*
@@ -47897,7 +47897,7 @@ Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/include/copyright.h
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/windows/installer/wix/lang/license.rtf
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/src/windows/installer/wix/lang/license.rtf
 ========================================================================
 {\rtf1\ansi\ansicpg1252\deff0\deflang1033\deflangfe1033{\fonttbl{\f0\fmodern\fprq1\fcharset0 Courier New;}{\f1\froman\fprq2\fcharset0 Times New Roman;}}
 {\*\generator Msftedit 5.41.15.1507;}\viewkind4\uc1\pard\nowidctlpar\tx916\tx1832\tx2748\tx3664\tx4580\tx5496\tx6412\tx7328\tx8244\tx9160\tx10076\tx10992\tx11908\tx12824\tx13740\tx14656\f0\fs20 Copyright Notice and Legal Administrivia\par
@@ -48003,7 +48003,7 @@ Thanks to the members of the Kerberos V5 development team at MIT, both past and 
  
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/lib/gssapi/LICENSE
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/src/lib/gssapi/LICENSE
 ========================================================================
 [ NOTE: MIT has only incorporated the mechglue and spnego change, and
 not the incremental propagation changes.  The filenames are different
@@ -48099,7 +48099,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/util/ss/copyright.h
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/src/util/ss/copyright.h
 ========================================================================
 /* -*- mode: c; c-basic-offset: 4; indent-tabs-mode: nil -*- */
 /*
@@ -48126,7 +48126,7 @@ Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/src/util/ss/copyright.h
 
 
 ========================================================================
-Source archive krb5-1.20.1-6ubuntu2.12: krb5-1.20.1/NOTICE
+Source archive krb5-1.20.1-6ubuntu2.13: krb5-1.20.1/NOTICE
 ========================================================================
 Copyright (C) 1985-2022 by the Massachusetts Institute of Technology.
 

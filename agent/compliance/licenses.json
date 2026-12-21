@@ -752,9 +752,9 @@
       "scope": "Exact distribution copyright file; preserve its per-file license applicability. This is a defined license-text reference, not an unknown-license fallback."
     },
     {
-      "id": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12",
-      "name": "Ubuntu krb5 1.20.1-6ubuntu2.12 per-file license terms",
-      "text": "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12.txt",
+      "id": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13",
+      "name": "Ubuntu krb5 1.20.1-6ubuntu2.13 per-file license terms",
+      "text": "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt",
       "sha256": "936728f4181718f42951b881c1e8f1386bf6b2723c4fbc533c374d6f42c71816",
       "scope": "Exact distribution copyright file; preserve its per-file license applicability. This is a defined license-text reference, not an unknown-license fallback."
     },
@@ -1297,25 +1297,25 @@
     {
       "kind": "ubuntu",
       "name": "libgssapi-krb5-2",
-      "version": "1.20.1-6ubuntu2.12",
-      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
+      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13",
       "upstream_declaration": "See retained Ubuntu copyright",
       "source_package": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12",
+      "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "third_party/licenses/ubuntu/libgssapi-krb5-2@1.20.1-6ubuntu2.12/copyright"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
       "kind": "ubuntu",
       "name": "libk5crypto3",
-      "version": "1.20.1-6ubuntu2.12",
-      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
+      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13",
       "upstream_declaration": "See retained Ubuntu copyright",
       "source_package": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12",
+      "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "third_party/licenses/ubuntu/libk5crypto3@1.20.1-6ubuntu2.12/copyright"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
@@ -1333,25 +1333,25 @@
     {
       "kind": "ubuntu",
       "name": "libkrb5-3",
-      "version": "1.20.1-6ubuntu2.12",
-      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
+      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13",
       "upstream_declaration": "See retained Ubuntu copyright",
       "source_package": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12",
+      "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "third_party/licenses/ubuntu/libkrb5-3@1.20.1-6ubuntu2.12/copyright"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
       "kind": "ubuntu",
       "name": "libkrb5support0",
-      "version": "1.20.1-6ubuntu2.12",
-      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
+      "expression": "LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13",
       "upstream_declaration": "See retained Ubuntu copyright",
       "source_package": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12",
+      "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "third_party/licenses/ubuntu/libkrb5support0@1.20.1-6ubuntu2.12/copyright"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
