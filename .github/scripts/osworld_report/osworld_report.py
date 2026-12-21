@@ -33,17 +33,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from failure_analysis import CATEGORIES, TaskContext, analyse_all, gateway_from_env  # noqa: E402
+from failure_analysis import CATEGORIES, TaskContext, analyse_all, gateway_from_env, redact  # noqa: E402
 from run_data import Run, TaskResult, load_run  # noqa: E402
 
 BUCKET = os.environ.get("OSWORLD_REPORT_BUCKET", "").rstrip("/")
 RUN_PREFIX = {"1.0": "results/osworld-1.0", "2.1": "results"}
-# Tokens, keys and cookies must never reach the report, even if a log or finding quotes one.
-_SECRET = re.compile(r"(nvapi-[\w-]{20,}|sk-[\w-]{20,}|glpat-[\w-]{20,}|ghp_\w{20,}|AKIA[0-9A-Z]{16}|\b[0-9a-f]{40}\b)")
-
-
-def redact(text: str) -> str:
-    return _SECRET.sub("[redacted]", text or "")
 
 
 def cell(text: str) -> str:

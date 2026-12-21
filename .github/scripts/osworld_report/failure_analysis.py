@@ -36,6 +36,13 @@ CATEGORIES = {
     "harness_gave_up": "Harness gave up (needs a decision)",
 }
 MAX_TOOL_OUTPUT = 12_000
+# Tokens, keys and cookies must never reach the report, even if a log or finding quotes one.
+_SECRET = re.compile(r"(nvapi-[\w-]{20,}|sk-[\w-]{20,}|glpat-[\w-]{20,}|ghp_\w{20,}|AKIA[0-9A-Z]{16}|\b[0-9a-f]{40}\b)")
+
+
+def redact(text: str) -> str:
+    return _SECRET.sub("[redacted]", text or "")
+
 
 SYSTEM_PROMPT = """You analyse why a computer-use agent lost points on one OSWorld benchmark task.
 
@@ -149,6 +156,20 @@ class Gateway:
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.api_key, self.model, self.effort, self.max_tokens = api_key, model, effort, max_tokens
 
+    def _error_detail(self, exc: urllib.error.HTTPError) -> str:
+        """Only retain a bounded, redacted JSON error message from the provider."""
+        try:
+            body = json.loads(exc.read(16_384))
+        except (OSError, ValueError):
+            return ""
+        error = body.get("error") if isinstance(body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if not isinstance(message, str):
+            return ""
+        if self.api_key:
+            message = message.replace(self.api_key, "[redacted]")
+        return " ".join(redact(message).split())[:300]
+
     def chat(self, messages: list[dict], tools: list[dict]) -> dict:
         body = {"model": self.model, "messages": messages, "tools": tools, "max_tokens": self.max_tokens}
         if self.effort:
@@ -164,7 +185,8 @@ class Gateway:
                     return json.loads(response.read())
             except urllib.error.HTTPError as exc:
                 if exc.code not in (408, 409, 429, 500, 502, 503, 504) or attempt == 7:
-                    raise RuntimeError(f"gateway HTTP {exc.code}") from None
+                    detail = self._error_detail(exc)
+                    raise RuntimeError(f"gateway HTTP {exc.code}" + (f": {detail}" if detail else "")) from None
             except (urllib.error.URLError, TimeoutError) as exc:
                 if attempt == 7:
                     raise RuntimeError(f"gateway unreachable: {exc}") from None
