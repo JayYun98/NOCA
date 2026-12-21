@@ -27,9 +27,10 @@ def computer_action_schema():
 
 class FlatActionTests(unittest.TestCase):
     def test_gemini_workaround_matches_only_gemini_model_names(self):
-        for name in ("gcp/google/gemini-3.8-flash", "Gemini-Pro"):
+        for name in ("gcp/google/gemini-3.8-flash", "Gemini-Pro", "vertex/my-GEMINI-alias"):
             self.assertTrue(needs_flat_actions(name))
-        for name in ("openai/openai/gpt-6-astra", "azure/anthropic/claude-opus-5"):
+        for name in ("openai/openai/gpt-6-astra", "azure/anthropic/claude-opus-5",
+                     "vertex/google/gemma-4-31b-it", "vertex/qwen4-35b-a3b"):
             self.assertFalse(needs_flat_actions(name))
 
     def test_flat_schema_lists_every_action_and_no_union_in_items(self):

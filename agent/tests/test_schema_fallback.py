@@ -17,6 +17,8 @@ from noca_agent.planner import Plan, create_plan
 
 PATTERN = "Invalid tool schema: keyword 'pattern' is not supported in tools[0].function.parameters"
 UNION = "Invalid schema for function 'computer_action': oneOf is not supported"
+TAGGED_UNION = ("Invalid schema for function 'computer_action': "
+                "In context=('properties', 'actions', 'items'), 'anyOf' is not permitted")
 
 
 def reply(name, args):
@@ -108,11 +110,39 @@ class SchemaFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(actions(sent[1])["items"]["type"], "object")
         self.assertFalse(any(e["event"] == "model_retry" for e in events))
 
+    async def test_tagged_action_items_can_retry_with_a_flat_schema(self):
+        end = reply("terminate", {"status": "completed", "conclusion": "Done", "evidence": []})
+        result, sent, events = await self.run_agent(
+            "local:qwen3.5-9b", [reject(TAGGED_UNION), end], schema_compatibility="tagged_unions")
+        self.assertEqual(result.status, "completed", result.error)
+        first, second = sent
+        self.assertIn("anyOf", actions(first)["items"])
+        self.assertEqual(actions(second)["items"]["type"], "object")
+        self.assertEqual(actions(second)["maxItems"], 20)
+        self.assertEqual(first["messages"], second["messages"])
+        self.assertEqual([e["mode"] for e in events if e["event"] == "schema_fallback"], ["flat_actions"])
+
+    async def test_tagged_retry_requires_an_explicit_action_item_rejection(self):
+        cases = (
+            (TAGGED_UNION.replace("'items'", "'items', 'properties', 'target'"), {}),
+            (TAGGED_UNION.replace("'anyOf'", "'title'") + " ('anyOf' is supported)", {}),
+            (TAGGED_UNION.replace("computer_action", "other_tool"), {}),
+            (TAGGED_UNION, {"flat_actions": False}),
+            (TAGGED_UNION, {"budget": 1}),
+        )
+        for message, overrides in cases:
+            with self.subTest(message=message, overrides=overrides):
+                result, sent, events = await self.run_agent(
+                    "local:qwen3.5-9b", [reject(message)], schema_compatibility="tagged_unions", **overrides)
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(result.status, "failed")
+                self.assertFalse(any(e["event"] == "schema_fallback" for e in events))
+
     async def test_protected_routes_and_unrelated_errors_never_trigger_schema_retries(self):
         controls = ("anthropic:claude-opus-5-5", "openai:gpt-6-luna", "openai:google/gemini-3.8-flash",
                     "nvidia:nvidia/qwen/qwen3.8-flash-next", "local:unknown")
         for identity in controls:
-            for message in (PATTERN, UNION):
+            for message in (PATTERN, UNION, TAGGED_UNION):
                 with self.subTest(identity=identity, message=message):
                     result, sent, _ = await self.run_agent(identity, [reject(message)])
                     self.assertEqual(result.error, "model_http_400")

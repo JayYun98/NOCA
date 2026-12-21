@@ -17,10 +17,15 @@ from .compatibility import ModelCompatibility
 from .tool_schemas import WithoutPatterns
 
 
+# Only include model families known to need the full workaround, including
+# length-limit removal and argument cleanup. Other models can use CompactActionSchema.
+_FLAT_ACTION_MODEL_MARKERS = {"gemini"}
+
+
 def needs_flat_actions(model_name: str) -> bool:
-    """Gemini behind an OpenAI-compatible gateway drops large unions inside arrays,
-    so it never sees the action types and sends strings instead of objects."""
-    return "gemini" in model_name.lower()
+    """Match the selected model name, including aliases that embed the family name."""
+    name = model_name.lower()
+    return any(marker in name for marker in _FLAT_ACTION_MODEL_MARKERS)
 
 
 def _merge(forms: list[dict]) -> dict:
@@ -184,9 +189,12 @@ def rejected_schema(error: Exception, compat: ModelCompatibility) -> str | None:
         return None
     if compat.retry_without_patterns and re.search(r"\b(pattern|regex|regular expression)\b", message):
         return "omit_patterns"
+    # Flattening replaces only the union at actions.items. Nested anyOfs can remain.
     if (compat.retry_flat_actions and ("computer_action" in message or "properties.actions" in message)
             and (re.search(r"\b(oneof|discriminator|tagged union)\b", message)
-                 or re.search(r"\bactions\.items\.anyof\b", message))):
+                 or re.search(r"\bactions\.items\.anyof\b", message)
+                 or re.search(r"\bcontext=\('properties',\s*'actions',\s*'items'\),\s*"
+                              r"'anyof' is not (?:permitted|allowed|supported)\b", message))):
         return "flat_actions"
     return None
 
