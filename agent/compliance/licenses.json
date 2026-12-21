@@ -1303,7 +1303,7 @@
       "source_package": "krb5",
       "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "agent/third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
@@ -1315,7 +1315,7 @@
       "source_package": "krb5",
       "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "agent/third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
@@ -1339,7 +1339,7 @@
       "source_package": "krb5",
       "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "agent/third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
@@ -1351,7 +1351,7 @@
       "source_package": "krb5",
       "source_version": "1.20.1-6ubuntu2.13",
       "evidence": [
-        "agent/third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
+        "third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt"
       ]
     },
     {
