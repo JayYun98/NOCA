@@ -536,13 +536,15 @@ func TestCodexLiteCommandsDoNotExecuteLegacyRuntime(t *testing.T) {
 	}
 }
 
+type eventsAfterPaginationCase struct {
+	name                             string
+	after, limit, count, first, last int
+	cursors                          string
+}
+
 func TestEventsAfterPagination(t *testing.T) {
 	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
-		for _, tt := range []struct {
-			name                             string
-			after, limit, count, first, last int
-			cursors                          string
-		}{
+		for _, tt := range []eventsAfterPaginationCase{
 			{"beginning", 0, 1, 1, 1, 1, "[0]"},
 			{"first match", 1000, 1, 1, 1001, 1001, "[1000]"},
 			{"next match", 1001, 1, 1, 1002, 1002, "[1001]"},
@@ -554,33 +556,38 @@ func TestEventsAfterPagination(t *testing.T) {
 			{"across pages", 0, 1001, 1001, 1, 1001, "[0 1000]"},
 		} {
 			t.Run(runtime+"/"+tt.name, func(t *testing.T) {
-				var cursors []string
-				client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
-					_, rest := nativeTestCommand(args)
-					cursors = append(cursors, nativeFlagValue(rest, "--after"))
-					return nativePaginationTestPage(args)
-				})}
-				raw, err := client.EventsAfter(t.Context(), "sbx", "t1", tt.after, tt.limit, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				var data struct {
-					Events []nativeEvent `json:"events"`
-				}
-				if err := json.Unmarshal(raw, &data); err != nil {
-					t.Fatal(err)
-				}
-				if data.Events == nil || len(data.Events) != tt.count {
-					t.Fatalf("events = %s", raw)
-				}
-				if tt.count > 0 && (data.Events[0].Seq != tt.first || data.Events[tt.count-1].Seq != tt.last) {
-					t.Fatalf("events = %s", raw)
-				}
-				if fmt.Sprint(cursors) != tt.cursors {
-					t.Fatalf("cursors = %v, want %s", cursors, tt.cursors)
-				}
+				testEventsAfterPaginationCase(t, runtime, tt)
 			})
 		}
+	}
+}
+
+func testEventsAfterPaginationCase(t *testing.T, runtime string, tt eventsAfterPaginationCase) {
+	t.Helper()
+	var cursors []string
+	client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+		_, rest := nativeTestCommand(args)
+		cursors = append(cursors, nativeFlagValue(rest, "--after"))
+		return nativePaginationTestPage(args)
+	})}
+	raw, err := client.EventsAfter(t.Context(), "sbx", "t1", tt.after, tt.limit, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct {
+		Events []nativeEvent `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Events == nil || len(data.Events) != tt.count {
+		t.Fatalf("events = %s", raw)
+	}
+	if tt.count > 0 && (data.Events[0].Seq != tt.first || data.Events[tt.count-1].Seq != tt.last) {
+		t.Fatalf("events = %s", raw)
+	}
+	if fmt.Sprint(cursors) != tt.cursors {
+		t.Fatalf("cursors = %v, want %s", cursors, tt.cursors)
 	}
 }
 
