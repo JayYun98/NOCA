@@ -48,6 +48,13 @@ Their source packaging `debian/copyright` files were compared byte-for-byte
 with the previous revisions and are unchanged; the existing license-text
 hashes remain valid. Exact installed-package matching remains enforced.
 
+The registry and source plan use Ubuntu `krb5` revision `1.20.1-6ubuntu2.13`
+for `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3` and `libkrb5support0`.
+The copyright files from all four packages on AMD64 and ARM64 and the
+matching source package's `debian/copyright` are byte-identical to the
+retained text for revision `1.20.1-6ubuntu2.12`. The four packages share
+one [verified copyright file](../third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt).
+
 All image stages refresh APT indexes through `scripts/apt-update.sh`, using
 hash-addressed indexes and up to three complete refresh attempts, with 5s and
 10s delays. Each refresh also enables APT download retries. An incomplete

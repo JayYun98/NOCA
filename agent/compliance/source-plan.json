@@ -99,8 +99,8 @@
     {
       "kind": "ubuntu",
       "source_package": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12",
-      "source_reference": "https://launchpad.net/ubuntu/+source/krb5/1.20.1-6ubuntu2.12",
+      "source_version": "1.20.1-6ubuntu2.13",
+      "source_reference": "https://launchpad.net/ubuntu/+source/krb5/1.20.1-6ubuntu2.13",
       "source_sha256": "",
       "source_delivery": "not verified; source archives are not included in this notice collection"
     },
