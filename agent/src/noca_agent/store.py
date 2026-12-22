@@ -7,19 +7,19 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import cache
 import json
 import os
 from pathlib import Path
 import sqlite3
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from pydantic import TypeAdapter
-from pydantic_ai.messages import ModelMessagesTypeAdapter
-from pydantic_ai import RunUsage
+if TYPE_CHECKING:
+    from pydantic import TypeAdapter
+    from pydantic_ai import RunUsage
 
-from .executor import ExecutionResult, HumanRequest, Observation, StepOutput
-
-_usage_adapter = TypeAdapter(RunUsage)
+    from .executor import ExecutionResult
 
 TERMINAL = {"succeeded", "failed", "stopped"}
 ACTIVE = {"planning", "running", "pausing"}
@@ -42,9 +42,20 @@ class StoreError(Exception):
         self.code, self.retryable = code, retryable
 
 
+@cache
+def _usage_adapter() -> TypeAdapter[RunUsage]:
+    # Keep metadata-only queries independent of the model runtime.
+    from pydantic import TypeAdapter
+    from pydantic_ai import RunUsage
+
+    return TypeAdapter(RunUsage)
+
+
 def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -> str:
+    from pydantic_ai.messages import ModelMessagesTypeAdapter
+
     data = asdict(result)
-    data["usage"] = _usage_adapter.dump_python(result.usage, mode="json")
+    data["usage"] = _usage_adapter().dump_python(result.usage, mode="json")
     data["history"] = json.loads(ModelMessagesTypeAdapter.dump_json(result.history))
     data["output"] = result.output.model_dump(mode="json") if result.output else None
     if history_dir is not None:
@@ -71,6 +82,10 @@ def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -
 
 
 def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
+    from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+    from .executor import ExecutionResult, HumanRequest, Observation, StepOutput
+
     data = json.loads(value)
 
     def read_history(reference):
@@ -92,7 +107,7 @@ def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
             result["history"] = read_history(result["history"])
     data["history"] = ModelMessagesTypeAdapter.validate_json(json.dumps(data["history"]))
     data["observations"] = [Observation(**item) for item in data["observations"]]
-    data["usage"] = _usage_adapter.validate_python(data["usage"])
+    data["usage"] = _usage_adapter().validate_python(data["usage"])
     if data["output"] is not None:
         data["output"] = StepOutput.model_validate(data["output"])
     if data["human_request"] is not None:

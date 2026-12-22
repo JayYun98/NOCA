@@ -450,6 +450,33 @@ with s.runner("t"):
         with self.assertRaisesRegex(StoreError, "unsupported_schema"):
             Store(self.root).read_task("t")
 
+    def test_offline_queries_do_not_import_model_runtime(self):
+        code = """import sys
+from noca_agent.cli import main
+
+status = main()
+loaded = {"noca_agent.executor", "pydantic_ai"}.intersection(sys.modules)
+if loaded:
+    raise AssertionError(f"Unexpected runtime imports: {sorted(loaded)}")
+raise SystemExit(status)
+"""
+        task = self.store.read_task("t")
+        for command, expected in (
+            ("list", {"tasks": self.store.list_tasks()}),
+            ("events", {"events": self.store.events("t")}),
+            ("status", task),
+            ("result", task),
+        ):
+            with self.subTest(command=command):
+                args = [sys.executable, "-c", code, "--state-dir", str(self.root), command]
+                if command != "list":
+                    args.extend(["--task-id", "t"])
+                proc = subprocess.run(
+                    args, capture_output=True, text=True, env=self.child_env, timeout=20,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(json.loads(proc.stdout)["data"], expected)
+
     def test_cli_queries_in_fresh_process_without_model_configuration(self):
         with self.store.runner("t") as token:
             self.save(token, status="running")
