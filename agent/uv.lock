@@ -926,6 +926,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
+    { name = "dnspython" },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "jsonschema" },
@@ -949,6 +950,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=43,<51" },
+    { name = "dnspython", specifier = ">=2.9.2" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "httpx2", specifier = ">=2.12,<3" },
     { name = "jsonschema", specifier = ">=4.23,<5" },
