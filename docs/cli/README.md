@@ -395,6 +395,9 @@ See [docs/cli-protocol-spec.md](../cli-protocol-spec.md) for the implemented tas
 | `noca sandbox destroy <target>` | Tear down a sandbox pair |
 | `noca sandbox edit <target> --parser` | Enable parser in the sandbox agent config |
 | `noca sandbox edit <target> --no-parser` | Disable parser in the sandbox agent config without removing parser endpoint settings |
+| `noca sandbox config view <target>` | Show routed models and effective compatibility settings by role |
+| `noca sandbox config set <target> --file <file.toml>` | Replace the sandbox's saved compatibility overrides |
+| `noca sandbox config reset <target>` | Remove saved compatibility overrides |
 | `noca sandbox info <target>` | Show sandbox config and interface mode |
 | `noca sandbox link <sandbox> <vm>` | Link a sandbox to a registered VM and make its tool-server host sticky |
 | `noca sandbox list` | List all sandboxes with their states |
@@ -791,6 +794,18 @@ The `noca sandbox log` command opens a TUI with:
 - **Arrow key navigation** for scrolling through log history
 - **Search/filter** to find specific entries
 - **Auto-scroll** with toggle
+
+### Sandbox model settings
+
+Automatic model selection requires no extra steps. For a regular native-agent
+sandbox, inspect the active settings with `noca sandbox config view <target>`.
+Save an optional [model TOML](../../agent/examples/models/) for a new task and
+future tasks with `noca task start <target> --task-id <id> --query "Open Settings" --model-config <file.toml>`.
+You can also use `sandbox config set` before starting a task. Each file replaces
+the saved overrides. The model field checks the selected route and cannot
+reroute it. When the upstream changes, saved settings for the previous model
+become inactive. Finish or stop active tasks before changing settings.
+Global `--config` selects the host CLI YAML.
 
 ### Task Concurrency Model
 

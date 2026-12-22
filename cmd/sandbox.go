@@ -611,6 +611,7 @@ func init() {
 	sandboxCmd.AddCommand(sandboxCreateCmd)
 	sandboxCmd.AddCommand(sandboxDestroyCmd)
 	sandboxCmd.AddCommand(sandboxEditCmd)
+	sandboxCmd.AddCommand(newSandboxConfigCommand())
 	sandboxCmd.AddCommand(sandboxListCmd)
 	sandboxCmd.AddCommand(sandboxStatusCmd)
 	sandboxCmd.AddCommand(sandboxInfoCmd)

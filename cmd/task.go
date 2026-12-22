@@ -20,6 +20,7 @@ import (
 	"github.com/NVIDIA/NOCA/internal/mcpbroker"
 	"github.com/NVIDIA/NOCA/internal/router"
 	"github.com/NVIDIA/NOCA/internal/sandbox"
+	"github.com/NVIDIA/NOCA/internal/sandboxcfg"
 	"github.com/NVIDIA/NOCA/internal/sandboxpkg"
 )
 
@@ -34,6 +35,7 @@ const (
 	afterFlagName        = "after"
 	approveToolsFlagName = "approve-tools"
 	limitFlagName        = "limit"
+	modelConfigFlagName  = "model-config"
 	listTargetUse        = "list <target>"
 	requestIDFlagName    = "request-id"
 	sessionIDFlagName    = "session-id"
@@ -247,6 +249,8 @@ var taskPlanShowCmd = &cobra.Command{
 func init() {
 	addTaskIDFlag(taskStartCmd, true)
 	taskStartCmd.Flags().String("query", "", "Task description for a brand-new task (required for new tasks, omit for resume)")
+	taskStartCmd.Flags().String(modelConfigFlagName, "", "Save model compatibility overrides from a local TOML file for this and future tasks (requires --query)")
+	_ = taskStartCmd.MarkFlagFilename(modelConfigFlagName, "toml")
 	taskStartCmd.Flags().Bool(approveToolsFlagName, false, "Pre-approve tools for a new native-agent task; unavailable for Codex, which runs without approval prompts by default")
 
 	for _, command := range []*cobra.Command{
@@ -337,8 +341,26 @@ func runTaskList(cmd *cobra.Command, target string) error {
 	return writeJSONPayload(cmd.OutOrStdout(), raw)
 }
 
+func newTaskStartClient(cmd *cobra.Command, target string) (*harnesscli.Client, error) {
+	if !cmd.Flags().Changed(modelConfigFlagName) {
+		return newHarnessClient(target)
+	}
+	if strings.TrimSpace(mustGetString(cmd, "query")) == "" {
+		return nil, errors.New("--model-config requires --query for a new task")
+	}
+	client, err := newModelConfigClient(target)
+	if err != nil {
+		return nil, err
+	}
+	client.ModelOverrides, err = sandboxcfg.ReadModelOverrides(mustGetString(cmd, modelConfigFlagName))
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
 func runTaskStart(cmd *cobra.Command, target string) error {
-	client, err := newHarnessClient(target)
+	client, err := newTaskStartClient(cmd, target)
 	if err != nil {
 		return err
 	}
@@ -694,6 +716,10 @@ func newHarnessClient(target string) (*harnesscli.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newHarnessClientForRecord(record)
+}
+
+func newHarnessClientForRecord(record sandbox.Record) (*harnesscli.Client, error) {
 	runtime, err := resolveRuntimeForSandboxRecord(record, io.Discard)
 	if err != nil {
 		return nil, err

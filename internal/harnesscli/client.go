@@ -13,6 +13,7 @@ import (
 
 	"github.com/NVIDIA/NOCA/internal/mcpbroker"
 	"github.com/NVIDIA/NOCA/internal/openshell"
+	"github.com/NVIDIA/NOCA/internal/sandboxcfg"
 	"github.com/NVIDIA/NOCA/internal/sandboxpkg"
 )
 
@@ -38,11 +39,12 @@ type Runner interface {
 }
 
 type Client struct {
-	Runtime       Runner
-	AgentRuntime  string
-	ModelProfiles map[string]string
-	ApproveTools  bool
-	MCPBroker     *mcpbroker.Client
+	Runtime        Runner
+	AgentRuntime   string
+	ModelProfiles  map[string]string
+	ModelOverrides sandboxcfg.ModelOverrides
+	ApproveTools   bool
+	MCPBroker      *mcpbroker.Client
 	// Capabilities are scoped to this client's sandbox targets, not package versions.
 	nativeMCPSupport *sync.Map
 }
