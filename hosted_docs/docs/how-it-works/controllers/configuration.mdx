@@ -45,6 +45,7 @@ Computer configuration uses uppercase environment names and validates both indiv
 | `PUBLIC_JSON_REQUEST_MAX_BYTES` | 16777216 | JSON admission ceiling |
 | `SEMANTIC_STATE_TTL_MS` | 30000 | Retained semantic snapshot TTL |
 | `VISUAL_STATE_TTL_MS` | 30000 | Retained visual snapshot TTL |
+| `LINUX_VISUAL_SUCCESSOR_DELAY_MS` | 350 | Maximum wait in milliseconds for X11 screen updates before the final action screenshot. Accepts 0 through 1000. Set to 0 to disable monitoring. Capture proceeds immediately if XDamage is unavailable. |
 | `SEMANTIC_STATES_GLOBAL` | 128 | Semantic state-count bound |
 | `SEMANTIC_STATES_PER_ROOT` | 8 | Per-root semantic state-count bound |
 | `SEMANTIC_BYTES_MAX` | 67108864 | Semantic store byte budget |
