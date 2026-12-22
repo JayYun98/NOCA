@@ -189,6 +189,11 @@ def _constrained_plan_schema(schema: dict, settings: Settings, replacement: bool
     schema = deepcopy(schema)
     steps = schema["properties"]["steps"]
     steps["maxItems"] = settings.limits.max_steps
+    if settings.compatibility_for("planner").verify_in_place:
+        steps["description"] = (
+            "One step per distinct goal. For a single desktop operation, return exactly one step "
+            "covering observation, action and verification together."
+        )
     step = schema["$defs"]["PlanStep"]
     fields = step["properties"]
     for name in ("description", "profile"):
@@ -360,10 +365,23 @@ async def create_plan(
     transient provider failures are retried within the configured model retry
     policy. All attempts respect the request budget, and no fallback plan is accepted.
     """
+    instructions = INSTRUCTIONS + (
+        "\nFor replacements, retain all user requirements. To reuse a completed step, give its id with "
+        "reuse=true; its recorded description, profile and skills are kept. Use new IDs for changed work. "
+        "Never repeat the same failed action without an actionable correction. Ask a concrete question "
+        "when information is missing."
+    )
+    if settings.compatibility_for("planner").verify_in_place:
+        instructions += (
+            "\nFor a single desktop change, use one computer_use step. Include initial observation, "
+            "the action and its immediate verification in that step. Do not split them into separate "
+            "steps. Preserve distinct goals and dependencies. On recovery, check what already happened "
+            "before proposing another change."
+        )
     return await _propose(
         query, settings=settings, request_budget=request_budget, model=model,
         output_types=[ToolOutput(Plan, name="propose_plan"), ToolOutput(Clarification, name="clarify")],
-        instructions=INSTRUCTIONS + "\nFor replacements, retain all user requirements. To reuse a completed step, give its id with reuse=true; its recorded description, profile and skills are kept. Use new IDs for changed work. Never repeat the same failed action without an actionable correction. Ask a concrete question when information is missing.",
+        instructions=instructions,
         context=context or {}, review=review, on_request=on_request, audit=audit,
     )
 

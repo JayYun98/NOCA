@@ -24,6 +24,7 @@ class ModelCompatibility:
     retry_flat_actions: bool = False
     parallel_tool_calls: bool | None = None
     force_tool_calls: bool | None = None
+    verify_in_place: bool = False
 
 
 # Use complete release names. Publishers, gateways and local servers can
@@ -34,7 +35,8 @@ _NEMOTRON = {
     "nvidia-nemotron-3.5-super-vl-120b-a12b-bf16",
 }
 _GEMMA = {"gemma-4-31b-it", "gemma-4-31b-it-nvfp4"}
-_QWEN = {"qwen4-35b-a3b-nvfp4", "qwen4-35b-a3b", "qwen3.6-35b-a3b"}
+_QWEN_FLAT = {"qwen4-35b-a3b-nvfp4", "qwen4-35b-a3b", "qwen3.6-35b-a3b"}
+_QWEN36 = {"qwen3.6-35b-a3b", "qwen3.6-27b"}
 
 
 # Some servers reject regexes in the advertised tool schemas for these models.
@@ -69,8 +71,9 @@ def compatibility(model: ModelSettings | None) -> ModelCompatibility:
     name = upstream if any(c in upstream for c in ":?#") else upstream.rsplit("/", 1)[-1]
     family = _family(name)
     nemotron = name in _NEMOTRON
-    qwen = name in _QWEN
-    known = nemotron or qwen or name in _GEMMA or name in _PATTERN_LIMITED
+    flat_qwen = name in _QWEN_FLAT
+    qwen36 = name in _QWEN36
+    known = nemotron or flat_qwen or name in _GEMMA or name in _PATTERN_LIMITED
     force = model.force_tool_calls
     # The Hub decoder can run to the token cap on forced Chat tool calls.
     # A managed alias hides the hostname. Match only the Hub's full model ID
@@ -81,11 +84,12 @@ def compatibility(model: ModelSettings | None) -> ModelCompatibility:
             and (managed_hub or urlsplit(model.base_url).hostname == "inference-api.nvidia.com")):
         force = False
     scale = model.coordinate_scale
-    if scale is None and (nemotron or name in _GEMMA):
+    if scale is None and (nemotron or name in _GEMMA or qwen36):
         scale = 1000
     return ModelCompatibility(
         coordinate_scale=None if scale == "pixels" else scale,
-        flat_actions=True if qwen and model.flat_actions is None else model.flat_actions,
+        verify_in_place=qwen36,
+        flat_actions=True if flat_qwen and model.flat_actions is None else model.flat_actions,
         omit_tool_patterns=name in _PATTERN_LIMITED if model.omit_tool_patterns is None else model.omit_tool_patterns,
         constrained_planner_schema=(known if model.constrained_planner_schema is None
                                     else model.constrained_planner_schema),
@@ -93,7 +97,7 @@ def compatibility(model: ModelSettings | None) -> ModelCompatibility:
                                else model.repair_json_arguments),
         retry_without_patterns=(family in {"qwen", "deepseek", "kimi", "glm"}
                                 and name not in _PATTERN_LIMITED and model.omit_tool_patterns is None),
-        retry_flat_actions=family == "qwen" and not qwen and model.flat_actions is None,
+        retry_flat_actions=family == "qwen" and not flat_qwen and model.flat_actions is None,
         force_tool_calls=force,
         parallel_tool_calls=False if nemotron and model.parallel_tool_calls is None else model.parallel_tool_calls,
     )

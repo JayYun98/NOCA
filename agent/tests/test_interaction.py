@@ -83,6 +83,16 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         await interaction.computer_action("state_test", actions, idempotency_key="grid")
         self.assertEqual(self.requests[-2].content, self.requests[-1].content)
 
+    async def test_qwen36_uses_grid_coordinates_without_a_config_override(self):
+        self.settings.models["computer_use"] = self.settings.models["default"].model_copy(
+            update={"model": "qwen/qwen3.6-27b"})
+        self.response["data"]["state"]["geometry"] = {"image_width_px": 1280, "image_height_px": 720}
+        interaction = self.clients.interaction
+        await interaction.computer()
+        self.response = action_result()
+        await interaction.computer_action("state_test", [click(point(306, 619))], idempotency_key="click")
+        self.assertEqual(json.loads(self.requests[-1].content)["actions"][0]["target"], point(392, 446))
+
     async def test_executor_and_client_must_agree_on_screenshot_units(self):
         self.settings = self.settings.model_copy(deep=True)
         self.grid_model()

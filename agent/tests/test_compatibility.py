@@ -19,7 +19,7 @@ from noca_agent.audit import AuditHooks
 from noca_agent.clients import ServiceClients
 from noca_agent.compatibility import ModelCompatibility, compatibility
 from noca_agent.config import ROLES, ModelSettings, Settings, load_settings
-from noca_agent.executor import configured_model, execute_step
+from noca_agent.executor import Observation, configured_model, execute_step
 from noca_agent.interaction_models import RefTarget
 from noca_agent.planner import Plan, create_plan
 
@@ -84,6 +84,7 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
             ("google/gemma-4-31b-it", ("lab/Gemma-4-31B-IT",)),
             ("qwen/qwen4-35b-a3b", ("lab/Qwen4-35B-A3B",)),
             ("qwen/qwen3.6-35b-a3b", ("lab/Qwen3.6-35B-A3B",)),
+            ("qwen/qwen3.6-27b", ("lab/Qwen3.6-27B",)),
         ):
             expected = compatibility(entry("openai:" + reference))
             self.assertNotEqual(expected, ModelCompatibility())
@@ -131,6 +132,27 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
                          repair_json_arguments=False)
         self.assertEqual(compatibility(explicit), ModelCompatibility(flat_actions=False))
 
+    def test_qwen36_grid_only_applies_to_exact_releases_and_respects_overrides(self):
+        for name in ("Qwen3.6-35B-A3B", "Qwen3.6-27B"):
+            with self.subTest(name=name):
+                model = entry("local:lab/" + name)
+                self.assertTrue(compatibility(model).verify_in_place)
+                self.assertEqual(compatibility(model).coordinate_scale, 1000)
+                self.assertIsNone(model.coordinate_scale)
+                model.coordinate_scale = "pixels"
+                self.assertIsNone(compatibility(model).coordinate_scale)
+                model.coordinate_scale = 500
+                self.assertEqual(compatibility(model).coordinate_scale, 500)
+        self.assertEqual(compatibility(entry("openai:qwen/qwen3.6-27b")), ModelCompatibility(
+            coordinate_scale=1000, verify_in_place=True, repair_json_arguments=True,
+            retry_without_patterns=True, retry_flat_actions=True))
+        for name in ("qwen3.6-27b:tee", "qwen3.6-27b-preview", "qwen3.6-35b-a3b-fp8", "qwen3.6-flash",
+                     "qwen3.8-27b", "qwen4-35b-a3b", "qwen4-35b-a3b-nvfp4", "qwen3.6-27b/gpt-6-luna"):
+            with self.subTest(name=name):
+                model = entry("local:" + name)
+                self.assertFalse(compatibility(model).verify_in_place)
+                self.assertIsNone(compatibility(model).coordinate_scale)
+
     def test_unset_compatibility_options_do_not_appear_in_config(self):
         model = entry("openai:gpt-6-luna")
         options = set(ModelCompatibility.__dataclass_fields__)
@@ -177,7 +199,8 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
             "type": "object", "properties": {"items": {"type": "array"}}})
         self.assertIs(await hooks.before_tool_validate(None, call=call, tool_def=tool, args=raw), raw)
 
-    async def _request(self, model, *, planning=False, stringified=False):
+    async def _request(self, model, *, planning=False, stringified=False, profile="computer_use",
+                       prior_observations=None):
         requests = []
 
         def provider(request):
@@ -203,14 +226,39 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
             else:
                 with tempfile.TemporaryDirectory() as d:
                     async with ServiceClients(settings, transport=httpx2.MockTransport(provider)) as clients:
-                        result = await execute_step(step_id="a", instructions="Finish", profile="computer_use",
+                        result = await execute_step(step_id="a", instructions="Finish", profile=profile,
                                                     settings=settings, clients=clients, workspace=Path(d),
+                                                    prior_observations=prior_observations,
                                                     request_budget=1, approval_required=lambda *a: True, model=selected)
                         self.assertEqual(result.status, "completed", result.error)
         self.assertEqual(len(requests), 1)
         request, = requests
         self.assertEqual(request["model"], model.model)
         return request, {t["function"]["name"]: t["function"]["parameters"] for t in request["tools"]}
+
+    async def test_desktop_verification_guidance_is_scoped_to_qwen36(self):
+        prior = {"previous": [Observation("obs-1", "computer_action", "call-1", {})]}
+        for name in ("Qwen3.6-27B", "Qwen3.6-35B-A3B", "Qwen3.8-27B", "Qwen4-35B-A3B",
+                     "gpt-6-luna", "claude-opus-5-5", "gemini-3-pro"):
+            with self.subTest(name=name):
+                model = entry("local:team/" + name)
+                enabled = name.startswith("Qwen3.6-")
+                plan, tools = await self._request(model, planning=True)
+                desktop, _ = await self._request(model, prior_observations=prior)
+                plan_text = json.dumps(plan["messages"])
+                desktop_text = json.dumps(desktop["messages"])
+                steps = tools["propose_plan"]["properties"]["steps"]
+                self.assertEqual("For a single desktop change, use one computer_use step" in plan_text, enabled)
+                self.assertEqual("One step per distinct goal" in steps.get("description", ""),
+                                 name == "Qwen3.6-35B-A3B")
+                self.assertEqual("Never repeat a completed action just to verify it" in desktop_text, enabled)
+                self.assertEqual("An earlier step already attempted desktop input" in desktop_text, enabled)
+        read_only = {"previous": [Observation("obs-1", "computer", "call-1", {})]}
+        body, _ = await self._request(entry("local:Qwen3.6-27B"), prior_observations=read_only)
+        self.assertNotIn("An earlier step already attempted desktop input", json.dumps(body["messages"]))
+        for profile in ("browser_use", "terminal_use"):
+            body, _ = await self._request(entry("local:Qwen3.6-27B"), profile=profile, prior_observations=prior)
+            self.assertNotIn("Never repeat a completed action just to verify it", json.dumps(body["messages"]))
 
     async def test_hosted_pattern_limit_affects_advertisement_only(self):
         for identity in ("openai:moonshotai/kimi-k3.1-pro", "local:deepseek/deepseek-v4.1-flash-1214",

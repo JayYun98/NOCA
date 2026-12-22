@@ -983,9 +983,23 @@ async def execute_step(
         elif compat.flat_actions is None and needs_flat_actions(selected_model.model_name):
             flat.append(FlatActionSchema())
         toolsets, search_capabilities = mcp_tools(settings, on_event=hooks.emit)
+        guidance = profile_instructions(profile, scale)
+        if profile == "computer_use" and compat.verify_in_place:
+            guidance += (
+                "\nRespect the requested action count across the entire task. After a desktop change, "
+                "take a fresh screenshot before considering a retry. Never repeat a completed action "
+                "just to verify it. When the step is complete, call terminate and copy the exact "
+                "observation IDs from this step into evidence.\n"
+            )
+            if any(obs.tool == "computer_action" for group in (prior_observations or {}).values() for obs in group):
+                guidance += (
+                    "An earlier step already attempted desktop input. Even a failed step may have "
+                    "changed the screen. Check the prior results and a fresh screenshot first. "
+                    "If the requested change is already confirmed, verify it without acting again.\n"
+                )
         agent = Agent(
             selected_model,
-            instructions=profile_instructions(profile, scale) + assigned_instructions(assigned) + server_summary(settings),
+            instructions=guidance + assigned_instructions(assigned) + server_summary(settings),
             toolsets=toolsets,
             tools=[*profile_tools(profile, clients, workspace), inspect_image, step_details,
                    recall_context,  # Existing archives remain usable when new compaction is disabled.

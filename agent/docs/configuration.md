@@ -171,15 +171,20 @@ automatic matching. GPT, Opus, Gemini and Qwen3.8 keep their existing defaults.
 For recognized variants of Nemotron 3.5 Super VL, Gemma 4 31B IT, Qwen3.6 35B
 A3B, Qwen4 35B A3B, GLM 5.3 Flash, Kimi K3.1 Pro and
 DeepSeek V4.1 Flash 1214, the planner advertises required step fields and
-available skills. Only those releases get the following defaults.
+available skills.
 
-- Nemotron and Gemma use a 0–1000 grid for screenshot targets and zoom.
+- Nemotron 3.5 Super VL, Gemma 4 31B IT, Qwen3.6 35B A3B and Qwen3.6 27B
+  use a 0–1000 grid for screenshot targets and zoom.
   The agent converts targets with the referenced screenshot's dimensions.
   Desktop coordinates and accessibility references retain their original units.
+- For Qwen3.6 35B A3B and 27B, the planner is asked to keep simple desktop
+  actions and their immediate verification in the same step. The computer
+  executor is prompted to check a fresh screenshot before retrying a change. The 27B model
+  keeps the standard planner and action schemas on its first request.
 - Nemotron disables parallel calls. Chat uses automatic tool choice on NVIDIA
   Inference Hub and for its full `nvidia/nvidia/nemotron-3.5-super-vl` ID
   behind the managed router.
-- Qwen3.6 and Qwen4 advertise one action object with an `action` selector.
+- Qwen3.6 35B A3B and Qwen4 35B A3B advertise one action object with an `action` selector.
   Kimi, DeepSeek and GLM omit unsupported regular expressions in tool schemas.
 
 Other releases in the Qwen3 and Qwen4 (except Qwen3.8), DeepSeek, Kimi, GLM,

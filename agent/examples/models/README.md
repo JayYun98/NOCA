@@ -9,13 +9,17 @@ show the settings for a standalone `noca-agent` deployment.
 | [GLM 5.3 Flash](glm-5.3-flash.toml) | Omit regexes from tool schemas. |
 | [Kimi K3.1 Pro](kimi-k3.1-pro.toml) | Omit regexes from tool schemas. |
 | [DeepSeek V4.1 Flash 1214](deepseek-v4.1-flash-1214.toml) | Omit regexes from tool schemas. |
-| [Qwen3.6 35B A3B](qwen3.6-35b-a3b.toml) | Use one action object with an `action` selector. |
+| [Qwen3.6 35B A3B](qwen3.6-35b-a3b.toml) | Use a 0–1000 screenshot grid and one action object with an `action` selector. |
 | [Qwen4 35B A3B](qwen4-35b-a3b.toml) | Use one action object with an `action` selector, including for NVFP4. |
 | [Gemma 4 31B IT](gemma-4-31b-it.toml) | Use a 0–1000 screenshot grid, including for NVFP4. |
 | [Nemotron 3.5 Super VL](nemotron-3.5-super-vl.toml) | Use a 0–1000 screenshot grid and disable parallel tool calls. |
 
 All seven examples enable a stricter schema for new plan steps. They also let
 NOCA decode JSON strings in tool fields that require arrays or objects.
+
+[Qwen3.6 27B](qwen3.6-27b.toml) uses the same 0–1000 screenshot grid as
+Qwen3.6 35B A3B and keeps the standard planner and action schemas initially.
+Both releases get guidance to verify a desktop change without repeating it.
 
 [DeepSeek V4.1 Flash 1017](deepseek-v4.1-flash-1017.toml) illustrates the
 family defaults. It enables JSON argument repair and keeps the original planner
