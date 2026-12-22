@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib
 import os
 import platform
+import select
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
@@ -14,6 +16,7 @@ from typing import Mapping
 
 from PIL import Image, ImageGrab
 
+from computer_controller.contracts.protocols import Cancellation
 from computer_controller.contracts.scalars import RootKind
 
 
@@ -181,6 +184,88 @@ def _session_type(env: Mapping[str, str]) -> str:
     return "unknown"
 
 
+# Leave time for the existing screenshot and state publication.
+_CAPTURE_RESERVE_NS = 100_000_000
+_MAX_EVENTS = 256
+
+
+class _X11RepaintWatch:
+    """Observe root repaints during one batch, serialized by the input token."""
+
+    def __init__(self, native: X11VisualNative, deadline_ns, click, limit_ms):
+        self._native = native
+        self._deadline_ns = deadline_ns
+        self._limit_ns = limit_ms * 1_000_000
+        self._click = click
+        display = self._display = native._damage_display
+        screen = display.screen()
+        self._width = screen.width_in_pixels
+        self._height = screen.height_in_pixels
+        damage = importlib.import_module("Xlib.ext.damage")
+        self._id = screen.root.damage_create(damage.DamageReportRawRectangles)
+        self._focus = display.get_input_focus().focus
+        # A new subscription reports the entire screen. Discard it before input.
+        display.sync()
+        for _ in range(min(display.pending_events(), _MAX_EVENTS)):
+            display.next_event()
+
+    def wait(self, cancellation: Cancellation) -> None:
+        try:
+            self._wait(cancellation)
+        except Exception:
+            self._native._drop_damage_display()
+
+    def _wait(self, cancellation: Cancellation) -> None:
+        clock = self._native._clock
+        start = last = clock()
+        slack = self._deadline_ns - start - _CAPTURE_RESERVE_NS
+        end = start + min(self._limit_ns, slack // 2)
+        display = self._display
+        hit = away = False
+        left, top, right, bottom = self._width, self._height, 0, 0
+        while clock() < end and not cancellation.is_cancelled():
+            count = min(display.pending_events(), _MAX_EVENTS)
+            for _ in range(count):
+                event = display.next_event()
+                if getattr(event, "damage", None) != self._id:
+                    continue
+                last = clock()
+                rect = event.area
+                left, top = min(left, rect.x), min(top, rect.y)
+                right = max(right, rect.x + rect.width)
+                bottom = max(bottom, rect.y + rect.height)
+                if self._click is not None:
+                    if NativeRect(rect.x, rect.y, rect.width, rect.height).contains(*self._click):
+                        hit = True
+                    else:
+                        away = True
+            if count == _MAX_EVENTS:
+                continue  # Recheck cancellation and time even during animation.
+
+            # A pressed button alone can precede the application's response.
+            broad = 2 * (right - left) >= self._width or 2 * (bottom - top) >= self._height
+            if right > left and (self._click is None or (hit and (away or broad))):
+                focus_changed = display.get_input_focus().focus != self._focus
+                now = clock()
+                if focus_changed:
+                    # A newly focused dialog often paints its contents in stages.
+                    if now - start >= 215_000_000 and now - last >= 35_000_000:
+                        return
+                elif now - last >= 20_000_000:
+                    return
+            remaining = end - clock()
+            if remaining > 0:
+                select.select([display.fileno()], [], [], min(0.009, remaining / 1e9))
+
+    def close(self) -> None:
+        if self._display is self._native._damage_display:
+            try:
+                self._display.damage_destroy(self._id)
+                self._display.flush()
+            except Exception:
+                self._native._drop_damage_display()
+
+
 class X11VisualNative:
     """One locked X11 connection for capture, geometry, and preflight facts."""
 
@@ -205,6 +290,7 @@ class X11VisualNative:
         )
         self._owns_display = display is None
         self._display = display
+        self._damage_display = None
         self._x = None
         self._closed = False
         self._provider_generation = 0
@@ -389,9 +475,45 @@ class X11VisualNative:
             return None
         return value if value > 0 else None
 
+    def watch_repaint(
+        self,
+        deadline_ns: int,
+        click: tuple[int, int] | None,
+        *,
+        limit_ms: int,
+    ) -> _X11RepaintWatch | None:
+        """Keep optional DAMAGE events and failures off the capture connection."""
+        with self._lock:
+            if (
+                self._closed or not self._snapshot.capture_ready
+                or limit_ms <= 0 or deadline_ns - self._clock() <= _CAPTURE_RESERVE_NS
+            ):
+                return None
+            try:
+                if not self._display.has_extension("DAMAGE"):
+                    return None
+                if self._damage_display is None:
+                    module = importlib.import_module("Xlib.display")
+                    self._damage_display = module.Display(self._display_name)
+                    self._damage_display.damage_query_version()
+                if click is not None:
+                    click = self.coordinate_transform(deadline_ns).desktop_to_root(*click)
+                return _X11RepaintWatch(self, deadline_ns, click, limit_ms)
+            except Exception:
+                self._drop_damage_display()
+                return None
+
+    def _drop_damage_display(self) -> None:
+        with self._lock:
+            display, self._damage_display = self._damage_display, None
+            if display is not None:
+                with suppress(Exception):
+                    display.close()
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._drop_damage_display()
             self._drop_display_locked()
             self._x = None
             details = dict(self._snapshot.platform_details)
