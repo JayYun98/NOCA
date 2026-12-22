@@ -16,6 +16,25 @@ export NOCA_SERVICE_TLS_CERT_FILE="${NOCA_SERVICE_TLS_CERT_FILE:-$ROOT/service-t
 export NOCA_SERVICE_TLS_KEY_FILE="${NOCA_SERVICE_TLS_KEY_FILE:-$ROOT/service-tls/server-key.pem}"
 CA_FILE="${NOCA_SERVICE_TLS_CA_FILE:-$ROOT/service-tls/ca.pem}"
 HEALTH_HOST="${NOCA_SERVICE_HEALTH_HOST:-localhost}"
+if [[ "$ACTION" == start ]]; then
+    # Bundle lifecycle checks use fixed ports. Validate before touching running services.
+    if [[ "${BROWSER_PORT-8001}" != 8001 || "${TERMINAL_PORT-8002}" != 8002 ]]; then
+        echo "Bundle requires BROWSER_PORT=8001 and TERMINAL_PORT=8002. Run individual controllers for custom ports." >&2
+        exit 2
+    fi
+    export TERMINAL_PORT=8002
+    # All three launchd jobs share one HTTPS health target.
+    for variable in BROWSER_HOST TERMINAL_HOST; do
+        host="${!variable-0.0.0.0}"
+        case "$host/$HEALTH_HOST" in
+            0.0.0.0/*|::/localhost|127.0.0.1/localhost|::1/localhost|localhost/127.0.0.1|localhost/'[::1]') continue ;;
+        esac
+        if [[ ! "$host" =~ [^[:space:]] || ( "$host" != "$HEALTH_HOST" && "[$host]" != "$HEALTH_HOST" ) ]]; then
+            echo "$variable must be reachable at NOCA_SERVICE_HEALTH_HOST ($HEALTH_HOST). Run individual controllers for separate hosts." >&2
+            exit 2
+        fi
+    done
+fi
 LOG_DIR="$ROOT/logs"
 mkdir -p "$LOG_DIR"
 umask 077
@@ -79,7 +98,7 @@ start_one() {
         printf '<key>RunAtLoad</key><true/><key>ProcessType</key><string>Interactive</string>\n'
         printf '<key>LimitLoadToSessionType</key><string>Aqua</string>\n'
         printf '<key>EnvironmentVariables</key><dict>\n'
-        for variable in HOME PATH TMPDIR ${!BROWSER_@} ${!NOCA_@} ${!COMPUTER_INTERACTION_@}; do
+        for variable in HOME PATH TMPDIR ${!BROWSER_@} ${TERMINAL_HOST+TERMINAL_HOST} TERMINAL_PORT ${!NOCA_@} ${!COMPUTER_INTERACTION_@}; do
             printf '<key>%s</key><string>%s</string>\n' "$(xml "$variable")" "$(xml "${!variable}")"
         done
         printf '</dict></dict></plist>\n'

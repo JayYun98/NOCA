@@ -2,7 +2,8 @@
 
 An independent FastAPI service for Chrome/Chromium automation through browser-use
 and CDP. It manages sessions, navigation, indexed page interaction, tabs,
-clipboard operations, page text/screenshots, and download tracking on HTTPS 8001.
+clipboard operations, page text/screenshots, and download tracking over HTTPS.
+The default port is 8001. Set `BROWSER_PORT` for a standalone launch.
 A direct HTTP client can use it without an agent, model provider, or NOCA CLI.
 
 The [technical architecture guide](../docs/browser-architecture.md) traces the

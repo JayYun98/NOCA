@@ -11,6 +11,14 @@ TLS_CERT_FILE_ENV = "NOCA_SERVICE_TLS_CERT_FILE"
 TLS_KEY_FILE_ENV = "NOCA_SERVICE_TLS_KEY_FILE"
 
 
+def listener_host(variable: str, default: str) -> str:
+    """An explicitly blank host must not fall back to all interfaces."""
+    host = os.environ.get(variable, default).strip()
+    if not host:
+        raise ValueError(f"{variable} must be a non-empty host")
+    return host
+
+
 def listener_port(variable: str, default: int) -> int:
     """Reject invalid overrides instead of listening on an unintended port."""
     value = os.environ.get(variable, str(default))

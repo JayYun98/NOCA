@@ -101,6 +101,8 @@ Source entrypoints and individual packaged executables support these listener se
 
 Set the corresponding host to `127.0.0.1` for local clients only. Run each application in its own process because browser and terminal both use service-local `core`, `models`, and `services` module names.
 
+The source startup scripts `start.sh` and `start.bat` require the default browser port. Linux SSH setup starts the browser on port 8001. Use the individual browser launcher for a custom port.
+
 A browser service also needs a browser connection. Set `BROWSER_EXECUTABLE_PATH` to an installed Chrome/Chromium executable, or `BROWSER_CDP_URL` to a running browser's CDP endpoint. Set `BROWSER_HEADLESS=true` for headless launch. See [browser setup](browser.md#standalone-browser-setup). Starting the terminal service does not need either browser or computer service.
 
 Ctrl-C stops a foreground server and runs its lifespan cleanup. For unattended processes, configure an OS process manager with the same working directory, interpreter, credentials, and desktop-session environment. A service account without access to the user's desktop cannot provide computer input simply because it can bind a port.
@@ -115,7 +117,7 @@ The token file contains nonempty token lines. Browser and terminal compare the s
 
 ## Packaged launchers
 
-For custom ports, run each executable directly with the [credentials and TLS settings](#standalone-credentials-and-tls) above. The browser and terminal executables require integer ports from 1 through 65535. Point clients at the selected addresses and ports. Keep the default ports when using the bundle runners because their lifecycle checks assume ports 8000–8002.
+For custom ports, run each executable directly with the [credentials and TLS settings](#standalone-credentials-and-tls) above. The browser and terminal executables require nonblank hosts and integer ports from 1 through 65535. Point clients at the selected addresses and ports. The packaged bundle runners check ports 8000–8002. They reject custom browser and terminal ports before starting or stopping any services.
 
 Linux archives include `noca-host-setup.sh` for privileged host prerequisite setup. Run it once with the required privilege, then use `run_executables.sh` as the desktop user. The runner prepares display/session variables, launches persistent Chromium, starts controllers, and records logs/PIDs.
 
@@ -183,9 +185,12 @@ must cover that name. The macOS runner loads the first existing `.env`,
 Run without sudo in the logged-in user's Aqua session. The launchd jobs carry
 selected environment variables explicitly because launchd does not inherit a
 shell environment. The runner forwards browser, NOCA, and computer-listener
-settings; it does not forward arbitrary terminal-specific environment variables.
-Use the terminal's configuration file for the settings consumed by its lifespan,
-or launch the terminal executable directly to set its listener host and port. Job definitions are `logs/<controller>.plist`, with launcher
+settings along with `TERMINAL_HOST` and the fixed `TERMINAL_PORT=8002`.
+All three services must be reachable at `NOCA_SERVICE_HEALTH_HOST`. For local
+clients, use `127.0.0.1` or `::1` with the default `localhost` health target.
+For a specific network address, use the same health target and a certificate
+covering it. Stop and then start the bundle after changing a listener because
+`start` reuses healthy jobs. Job definitions are `logs/<controller>.plist`, with launcher
 stdout/stderr in `logs/<controller>.stdout.log` and service PID files alongside.
 
 `status` reports authenticated service health and prints computer readiness

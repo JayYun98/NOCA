@@ -81,7 +81,7 @@ The running OpenAPI document describes request/response schemas. Computer client
 | Browser launcher | Defaults to `0.0.0.0:8001` and honors `BROWSER_HOST` and `BROWSER_PORT` |
 | Terminal source runner or executable | Defaults to `0.0.0.0:8002` and honors `TERMINAL_HOST` and `TERMINAL_PORT` |
 
-For local clients, set `BROWSER_HOST=127.0.0.1` and `TERMINAL_HOST=127.0.0.1` before starting the individual executables. The clients must use an address covered by the server certificate. Keep the default ports for managed deployments and bundle scripts, whose health checks expect them.
+For local clients, set `BROWSER_HOST=127.0.0.1` and `TERMINAL_HOST=127.0.0.1` before starting the individual executables. The clients must use an address covered by the server certificate. Keep the default ports for managed deployments. Packaged bundle scripts reject custom browser and terminal ports before starting or stopping services.
 
 Source processes require their Python dependencies and platform libraries. Native executables carry their Python runtime/native dependencies but still require host resources, permissions, credentials, and a browser where applicable. Keep the extracted package intact so its helpers, configuration, and runtime libraries remain available.
 
@@ -133,8 +133,8 @@ The macOS bundle runner supplies the launchd environment:
 
 - Explicit credential environment variables override the default paths.
 - It loads the first existing `.env`, `config.env`, or `config.env.macos` in the package directory.
-- It forwards selected browser, NOCA, and computer-listener settings; launchd does not inherit an interactive shell's full environment.
-- The bundle runner does not forward `TERMINAL_HOST` or `TERMINAL_PORT`. To set them, start the terminal executable or source runner directly.
+- It forwards selected browser, NOCA, and computer-listener settings along with `TERMINAL_HOST` and the fixed `TERMINAL_PORT=8002`.
+- All services must be reachable at `NOCA_SERVICE_HEALTH_HOST`. Use `localhost` for loopback listeners or the matching network address covered by the certificate. Stop and then start the bundle after changing a listener because `start` reuses healthy jobs.
 
 Jobs persist for the current login session; the runner does not install boot/login persistence. Stop removes this package's jobs. An interrupted launcher can leave `logs/macos-launcher.lock`; establish whether a launch is active before removing a stale lock.
 

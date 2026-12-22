@@ -76,13 +76,11 @@ class PackagedListenerTests(unittest.TestCase):
         script = """
 import json, sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 import launcher
 
-sys.modules["main"] = SimpleNamespace(app=object())
 sys.frozen = True
-sys._MEIPASS = str(Path(launcher.__file__).parent)
+sys._MEIPASS = str(Path.cwd())
 with patch("uvicorn.run") as run:
     launcher.main()
     run.assert_called_once()
@@ -94,6 +92,15 @@ with patch("uvicorn.run") as run:
         }
         env["PYTHONPATH"] = os.pathsep.join([str(controller), str(root)])
         with tempfile.TemporaryDirectory() as directory:
+            # Simulate browser-use loading a local .env when main is imported.
+            # Neither setting may change the listener selected at startup.
+            Path(directory, "main.py").write_text(
+                'import os\n'
+                'os.environ.setdefault("BROWSER_HOST", "127.0.0.2")\n'
+                'os.environ.setdefault("BROWSER_PORT", "19999")\n'
+                'app = object()\n',
+                encoding="utf-8",
+            )
             for name in (TLS_CERT_FILE_ENV, TLS_KEY_FILE_ENV):
                 Path(directory, name).touch()
                 env[name] = name
@@ -124,14 +131,18 @@ with patch("uvicorn.run") as run:
                     log_host = "[::1]" if host == "::1" else host
                     self.assertIn(f"https://{log_host}:{port}", result.stderr)
 
-    def test_invalid_explicit_ports_prevent_startup(self):
+    def test_invalid_listener_overrides_prevent_startup(self):
         for service in ("browser", "terminal"):
-            variable = f"{service.upper()}_PORT"
-            for value in ("", "invalid", "0", "65536"):
-                with self.subTest(service=service, value=value):
-                    result = self.run_launcher(service, **{variable: value})
-                    self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertIn(f"{variable} must be", result.stderr)
+            for field, values in (
+                ("HOST", ("", "  ")),
+                ("PORT", ("", "invalid", "0", "65536")),
+            ):
+                variable = f"{service.upper()}_{field}"
+                for value in values:
+                    with self.subTest(variable=variable, value=value):
+                        result = self.run_launcher(service, **{variable: value})
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertIn(f"{variable} must be", result.stderr)
 
 
 if __name__ == "__main__":

@@ -829,7 +829,7 @@ ENVEOF'"""
                 "set -a; if [ -f .env ]; then . ./.env; elif [ -f config.env ]; then . ./config.env; elif [ -f config.env.linux ]; then . ./config.env.linux; fi; set +a",
                 "mkdir -p logs",
                 "export COMPUTER_INTERACTION_PORT=8000",
-                "nohup bash -lc 'cd browser_controller && exec ../venv/bin/python launcher.py' > logs/browser_controller.log 2>&1 & echo $! > logs/browser_controller.pid",
+                "nohup bash -lc 'export BROWSER_PORT=8001; cd browser_controller && exec ../venv/bin/python launcher.py' > logs/browser_controller.log 2>&1 & echo $! > logs/browser_controller.pid",
                 "nohup bash -lc 'exec venv/bin/python -m computer_controller.run_server' > logs/computer_controller.log 2>&1 & echo $! > logs/computer_controller.pid",
                 "nohup bash -lc 'cd terminal_controller && exec ../venv/bin/python run_server.py' > logs/terminal_controller.log 2>&1 & echo $! > logs/terminal_controller.pid",
             ]

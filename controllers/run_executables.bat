@@ -1,6 +1,25 @@
 @echo off
 setlocal EnableDelayedExpansion
 
+rem Check the bundle ports before starting any service.
+if defined BROWSER_HOST if "!BROWSER_HOST: =!"=="" (
+    echo BROWSER_HOST must be a non-empty host. 1>&2
+    exit /b 2
+)
+if defined TERMINAL_HOST if "!TERMINAL_HOST: =!"=="" (
+    echo TERMINAL_HOST must be a non-empty host. 1>&2
+    exit /b 2
+)
+if defined BROWSER_PORT if not "!BROWSER_PORT!"=="8001" (
+    echo Bundle requires BROWSER_PORT=8001. Run individual controllers for custom ports. 1>&2
+    exit /b 2
+)
+if defined TERMINAL_PORT if not "!TERMINAL_PORT!"=="8002" (
+    echo Bundle requires TERMINAL_PORT=8002. Run individual controllers for custom ports. 1>&2
+    exit /b 2
+)
+set "TERMINAL_PORT=8002"
+
 echo ======================================
 echo NOCA Controllers Executable Runner
 echo ======================================

@@ -195,7 +195,8 @@ class ExistingVNCTests(unittest.TestCase):
         )
         self.assertTrue(
             any(
-                "cd browser_controller && exec ../venv/bin/python launcher.py" in command
+                "export BROWSER_PORT=8001" in command
+                and "cd browser_controller && exec ../venv/bin/python launcher.py" in command
                 for command in setup.interactive_commands
             )
         )
