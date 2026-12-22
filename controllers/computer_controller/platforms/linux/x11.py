@@ -12,7 +12,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
-from typing import Mapping
+from typing import Callable, Mapping
 
 from PIL import Image, ImageGrab
 
@@ -186,46 +186,130 @@ def _session_type(env: Mapping[str, str]) -> str:
 
 # Leave time for the existing screenshot and state publication.
 _CAPTURE_RESERVE_NS = 100_000_000
+_MAX_SETUP_NS = 50_000_000
 _MAX_EVENTS = 256
 
 
-class _X11RepaintWatch:
-    """Observe root repaints during one batch, serialized by the input token."""
+class _X11RepaintWatch(threading.Thread):
+    """Own a private X11 connection. Only the worker may call Xlib on it."""
 
-    def __init__(self, native: X11VisualNative, deadline_ns, click, limit_ms):
-        self._native = native
+    def __init__(
+        self,
+        display_name: str,
+        clock: Callable[[], int],
+        deadline_ns: int,
+        click: tuple[int, int] | None,
+        limit_ms: int,
+    ) -> None:
+        super().__init__(name="x11-repaint", daemon=True)
+        self._display_name = display_name
+        self._clock = clock
         self._deadline_ns = deadline_ns
-        self._limit_ns = limit_ms * 1_000_000
         self._click = click
-        display = self._display = native._damage_display
+        self._ready = threading.Event()
+        self._dispatched = threading.Event()
+        self._done = threading.Event()
+        self._setup_start_ns = clock()
+        self._budget_ns = min(limit_ms * 1_000_000, self._available_ns())
+
+    def _available_ns(self) -> int:
+        return (self._deadline_ns - self._clock() - _CAPTURE_RESERVE_NS) // 2
+
+    def _wait_for(
+        self, event: threading.Event, end_ns: int, cancellation: Cancellation | None
+    ) -> bool:
+        # Keep a real timeout even if the injected clock stops advancing.
+        real_end = time.monotonic_ns() + (end_ns - self._clock())
+        while True:
+            if cancellation is not None and cancellation.is_cancelled():
+                return False
+            if event.is_set():
+                return True
+            remaining = min(end_ns - self._clock(), real_end - time.monotonic_ns())
+            if remaining <= 0:
+                return False
+            event.wait(min(0.009, remaining / 1e9))
+
+    def wait_until_armed(self, cancellation: Cancellation | None) -> bool:
+        # Setup and polling share one budget. Limit time spent before dispatch.
+        end = self._setup_start_ns + min(_MAX_SETUP_NS, self._budget_ns)
+        ready = self._wait_for(self._ready, end, cancellation)
+        now = self._clock()
+        if not ready or self._done.is_set() or now >= end:
+            self.close()
+            return False
+        self._budget_ns -= now - self._setup_start_ns
+        return True
+
+    def wait(self, cancellation: Cancellation) -> None:
+        self._poll_start_ns = self._clock()
+        timeout = min(self._budget_ns, self._available_ns())
+        if timeout <= 0 or cancellation.is_cancelled():
+            self.close()
+            return
+        self._poll_end_ns = self._poll_start_ns + timeout
+        self._dispatched.set()
+        self._wait_for(self._done, self._poll_end_ns, cancellation)
+        self.close()
+
+    def close(self) -> None:
+        # Never join or flush here. Even closing an X11 connection can block.
+        self._done.set()
+        self._dispatched.set()
+        self._ready.set()
+
+    def run(self) -> None:
+        display = None
+        try:
+            display = importlib.import_module("Xlib.display").Display(self._display_name)
+            if self._done.is_set() or not display.has_extension("DAMAGE"):
+                return
+            display.damage_query_version()
+            if self._done.is_set():
+                return
+            self._subscribe(display)
+            self._ready.set()
+            remaining = self._deadline_ns - self._clock() - _CAPTURE_RESERVE_NS
+            if self._dispatched.wait(remaining / 1e9) and not self._done.is_set():
+                self._poll(display)
+        except Exception:
+            pass  # Optional observation must never prevent input or capture.
+        finally:
+            self.close()
+            if display is not None:
+                # Closing this batch's connection also destroys its subscription.
+                with suppress(Exception):
+                    display.close()
+
+    def _subscribe(self, display) -> None:
         screen = display.screen()
         self._width = screen.width_in_pixels
         self._height = screen.height_in_pixels
         damage = importlib.import_module("Xlib.ext.damage")
         self._id = screen.root.damage_create(damage.DamageReportRawRectangles)
         self._focus = display.get_input_focus().focus
+        if self._done.is_set():
+            return
         # A new subscription reports the entire screen. Discard it before input.
         display.sync()
-        for _ in range(min(display.pending_events(), _MAX_EVENTS)):
+        if self._done.is_set():
+            return
+        for _ in range(display.pending_events()):
+            if self._done.is_set():
+                return
             display.next_event()
 
-    def wait(self, cancellation: Cancellation) -> None:
-        try:
-            self._wait(cancellation)
-        except Exception:
-            self._native._drop_damage_display()
-
-    def _wait(self, cancellation: Cancellation) -> None:
-        clock = self._native._clock
-        start = last = clock()
-        slack = self._deadline_ns - start - _CAPTURE_RESERVE_NS
-        end = start + min(self._limit_ns, slack // 2)
-        display = self._display
+    def _poll(self, display) -> None:
+        clock = self._clock
+        start = last = self._poll_start_ns
+        end = self._poll_end_ns
         hit = away = False
         left, top, right, bottom = self._width, self._height, 0, 0
-        while clock() < end and not cancellation.is_cancelled():
+        while clock() < end and not self._done.is_set():
             count = min(display.pending_events(), _MAX_EVENTS)
             for _ in range(count):
+                if self._done.is_set():
+                    return
                 event = display.next_event()
                 if getattr(event, "damage", None) != self._id:
                     continue
@@ -257,14 +341,6 @@ class _X11RepaintWatch:
             if remaining > 0:
                 select.select([display.fileno()], [], [], min(0.009, remaining / 1e9))
 
-    def close(self) -> None:
-        if self._display is self._native._damage_display:
-            try:
-                self._display.damage_destroy(self._id)
-                self._display.flush()
-            except Exception:
-                self._native._drop_damage_display()
-
 
 class X11VisualNative:
     """One locked X11 connection for capture, geometry, and preflight facts."""
@@ -290,7 +366,8 @@ class X11VisualNative:
         )
         self._owns_display = display is None
         self._display = display
-        self._damage_display = None
+        self._repaint: _X11RepaintWatch | None = None
+        self._last_transform: X11CoordinateTransform | None = None
         self._x = None
         self._closed = False
         self._provider_generation = 0
@@ -479,41 +556,40 @@ class X11VisualNative:
         self,
         deadline_ns: int,
         click: tuple[int, int] | None,
+        cancellation: Cancellation | None = None,
         *,
         limit_ms: int,
     ) -> _X11RepaintWatch | None:
-        """Keep optional DAMAGE events and failures off the capture connection."""
-        with self._lock:
+        """Skip monitoring if capture is busy or a previous worker is stuck."""
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
             if (
                 self._closed or not self._snapshot.capture_ready
                 or limit_ms <= 0 or deadline_ns - self._clock() <= _CAPTURE_RESERVE_NS
+                or (self._repaint is not None and self._repaint.is_alive())
             ):
                 return None
-            try:
-                if not self._display.has_extension("DAMAGE"):
+            if click is not None:
+                # Use the geometry already read for the visual state. A fresh
+                # XRandR query here could block the capture connection.
+                if self._last_transform is None:
                     return None
-                if self._damage_display is None:
-                    module = importlib.import_module("Xlib.display")
-                    self._damage_display = module.Display(self._display_name)
-                    self._damage_display.damage_query_version()
-                if click is not None:
-                    click = self.coordinate_transform(deadline_ns).desktop_to_root(*click)
-                return _X11RepaintWatch(self, deadline_ns, click, limit_ms)
-            except Exception:
-                self._drop_damage_display()
-                return None
-
-    def _drop_damage_display(self) -> None:
-        with self._lock:
-            display, self._damage_display = self._damage_display, None
-            if display is not None:
-                with suppress(Exception):
-                    display.close()
+                click = self._last_transform.desktop_to_root(*click)
+            watch = _X11RepaintWatch(
+                self._display_name, self._clock, deadline_ns, click, limit_ms
+            )
+            self._repaint = watch
+            watch.start()
+        finally:
+            self._lock.release()
+        return watch if watch.wait_until_armed(cancellation) else None
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            self._drop_damage_display()
+            if self._repaint is not None:
+                self._repaint.close()
             self._drop_display_locked()
             self._x = None
             details = dict(self._snapshot.platform_details)
@@ -529,6 +605,7 @@ class X11VisualNative:
             sync()
 
     def _drop_display_locked(self) -> None:
+        self._last_transform = None
         display, self._display = self._display, None
         if display is not None:
             try:
@@ -661,6 +738,7 @@ class X11VisualNative:
             right = max(item.bounds.x + item.bounds.width for item in displays)
             bottom = max(item.bounds.y + item.bounds.height for item in displays)
             self._checkpoint(absolute_deadline_monotonic_ns)
+            self._last_transform = transform
             return NativeScreenGeometry(
                 virtual_bounds=NativeRect(
                     x=left,

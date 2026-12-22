@@ -1513,8 +1513,8 @@ class CoordinatorTests(unittest.TestCase):
         events = []
         watch = Mock()
 
-        def watch_repaint(deadline_ns, click):
-            events.append((deadline_ns, click))
+        def watch_repaint(deadline_ns, click, cancellation):
+            events.append((deadline_ns, click, cancellation))
             return watch
 
         def observe(event):
@@ -1545,7 +1545,11 @@ class CoordinatorTests(unittest.TestCase):
             [
                 CoordinatorStage.INPUT_ACQUIRE,
                 CoordinatorStage.NATIVE_DISPATCH,
-                (fixture.plan.context.absolute_deadline_monotonic_ns, (point.x, point.y)),
+                (
+                    fixture.plan.context.absolute_deadline_monotonic_ns,
+                    (point.x, point.y),
+                    fixture.cancellation,
+                ),
                 CoordinatorStage.NATIVE_DISPATCH,
                 ("wait", 0),
                 "close",
@@ -1576,7 +1580,9 @@ class CoordinatorTests(unittest.TestCase):
 
                 self.assertIsInstance(result, CoordinatorCompleted)
                 watch_repaint.assert_called_once_with(
-                    fixture.plan.context.absolute_deadline_monotonic_ns, None
+                    fixture.plan.context.absolute_deadline_monotonic_ns,
+                    None,
+                    fixture.cancellation,
                 )
                 if failure == "wait":
                     watch_repaint.return_value.wait.assert_called_once_with(fixture.cancellation)

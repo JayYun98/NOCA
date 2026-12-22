@@ -146,7 +146,7 @@ class VisualExecutionBinding:
     adapter: VisualAdapter
     preflight: VisualPreflightService
     watch_repaint: Callable[
-        [int, tuple[int, int] | None], RepaintWatch | None
+        [int, tuple[int, int] | None, Cancellation], RepaintWatch | None
     ] | None = None
 
 
@@ -464,7 +464,9 @@ class ActionCoordinator:
                         click = (point.x, point.y)
                     with suppress(Exception):
                         watch = visual_binding.watch_repaint(
-                            plan.context.absolute_deadline_monotonic_ns, click
+                            plan.context.absolute_deadline_monotonic_ns,
+                            click,
+                            cancellation,
                         )
                 execution = self._execute_action(
                     plan,
