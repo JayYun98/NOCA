@@ -496,6 +496,7 @@ class ActionCoordinator:
                     self._stage(CoordinatorStage.SUCCESSOR_CAPTURE)
                     successor = self._successors.capture(
                         plan,
+                        batch_completed=stop_reason is None,
                         lease_id=lease.lease_id,
                         root_resource_epoch=root_epoch,
                         action_index=results[-1].index,

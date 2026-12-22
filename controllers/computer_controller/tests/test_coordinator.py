@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
@@ -307,6 +308,9 @@ class CoordinatorFixture:
         *,
         actions=None,
         visual_successor=False,
+        visual_platform=AdapterPlatform.LINUX,
+        linux_visual_successor_delay_ms=0,
+        deadline_ms=30_000,
         root_kind=RootKind.WINDOW,
         stage_observer=None,
         fault_control=None,
@@ -341,7 +345,9 @@ class CoordinatorFixture:
             "cancel_reconciler_test",
             clock=self.clock,
         )
-        accepted = self.reconciler_fixture.reconcile(self.actions)
+        accepted = self.reconciler_fixture.reconcile(
+            self.actions, deadline_ms=deadline_ms
+        )
         if not isinstance(accepted, ReconcileAccepted):
             raise AssertionError(accepted)
         self.plan = accepted.plan
@@ -396,7 +402,7 @@ class CoordinatorFixture:
             )
             visual_binding = VisualExecutionBinding(
                 provider="synthetic",
-                platform=AdapterPlatform.LINUX,
+                platform=visual_platform,
                 adapter=self.adapter,
                 preflight=VisualPreflightService(
                     adapter=self.adapter,
@@ -415,6 +421,7 @@ class CoordinatorFixture:
             semantic_state_store=self.reconciler_fixture.semantic_store,
             visual_state_store=self.reconciler_fixture.visual_store,
             visual_capture=self.successor_capture,
+            linux_visual_successor_delay_ms=linux_visual_successor_delay_ms,
         )
         self.coordinator = ActionCoordinator(
             reconciler=self.reconciler_fixture.reconciler,
@@ -1506,6 +1513,74 @@ class CoordinatorTests(unittest.TestCase):
                     failed_index + 1,
                 )
 
+    def test_linux_waits_once_per_batch_and_reserves_capture_time(self):
+        delay = RuntimeConfig().linux_visual_successor_delay_ms
+        for deadline_ms, expected_delay in ((2000, 350), (200, 50), (100, 0)):
+            with self.subTest(deadline_ms=deadline_ms):
+                fixture = CoordinatorFixture(
+                    actions=[visual_click(), visual_click()],
+                    visual_successor=True,
+                    linux_visual_successor_delay_ms=delay,
+                    deadline_ms=deadline_ms,
+                )
+                start = fixture.clock.monotonic_ns()
+                with patch(
+                    "computer_controller.services.successors.time.sleep",
+                    side_effect=lambda s: fixture.clock.advance_ns(round(s * 1e9)),
+                ):
+                    result = fixture.coordinator.execute(fixture.plan, fixture.cancellation)
+                self.assertIsInstance(result, CoordinatorCompleted)
+                self.assertEqual(len(result.data.results), 2)
+                self.assertEqual(
+                    fixture.clock.monotonic_ns() - start, expected_delay * 1_000_000
+                )
+                [(query, _)] = fixture.successor_capture.calls
+                self.assertEqual(query.deadline_ms, deadline_ms - expected_delay)
+
+    def test_repaint_wait_skips_other_platforms_and_zero_delay(self):
+        for platform, delay in (
+            (AdapterPlatform.MACOS, 350),
+            (AdapterPlatform.WINDOWS, 350),
+            (AdapterPlatform.LINUX, 0),
+        ):
+            with self.subTest(platform=platform):
+                fixture = CoordinatorFixture(
+                    visual_successor=True,
+                    visual_platform=platform,
+                    linux_visual_successor_delay_ms=delay,
+                )
+                with patch("computer_controller.services.successors.time.sleep") as sleep:
+                    fixture.coordinator.execute(fixture.plan, fixture.cancellation)
+                sleep.assert_not_called()
+                self.assertEqual(len(fixture.successor_capture.calls), 1)
+
+    def test_interrupted_repaint_skips_capture_and_releases_input(self):
+        for reason in ("cancel", "deadline"):
+            with self.subTest(reason=reason):
+                fixture = CoordinatorFixture(
+                    visual_successor=True, linux_visual_successor_delay_ms=350
+                )
+
+                def interrupt(_):
+                    if reason == "cancel":
+                        fixture.cancellation.cancel()
+                    else:
+                        fixture.clock.advance_ms(30_001)
+
+                with patch(
+                    "computer_controller.services.successors.time.sleep",
+                    side_effect=interrupt,
+                ) as sleep:
+                    result = fixture.coordinator.execute(fixture.plan, fixture.cancellation)
+                sleep.assert_called_once()
+                self.assertIsInstance(result, CoordinatorCompleted)
+                self.assertIsInstance(result.data.final_successor, UnsetType)
+                self.assertEqual(fixture.successor_capture.calls, [])
+                self.assertIn("successor_unavailable", [w.code for w in result.warnings])
+                methods = [call.method for call in fixture.scheduler.calls]
+                self.assertEqual(methods.count("release_physical_token"), 1)
+                self.assertEqual(methods.count("release"), 1)
+
     def test_final_visual_successor_is_same_lane_related_and_attached_once(self):
         fixture = CoordinatorFixture(Lane.VISUAL, visual_successor=True)
 
@@ -1793,6 +1868,7 @@ class CoordinatorTests(unittest.TestCase):
             Lane.VISUAL,
             actions=[visual_click(), visual_click(), visual_click()],
             visual_successor=True,
+            linux_visual_successor_delay_ms=350,
         )
         fixture.adapter.responses["dispatch_pointer"] = [
             successful_dispatch(),
@@ -1809,7 +1885,9 @@ class CoordinatorTests(unittest.TestCase):
             ),
         ]
 
-        result = fixture.coordinator.execute(fixture.plan, fixture.cancellation)
+        with patch("computer_controller.services.successors.time.sleep") as sleep:
+            result = fixture.coordinator.execute(fixture.plan, fixture.cancellation)
+        sleep.assert_not_called()
 
         self.assertIsInstance(result, CoordinatorCompleted)
         self.assertFalse(isinstance(result.data.final_successor, UnsetType))

@@ -206,6 +206,8 @@ A node that advertises `set_value` or `press` instead needs the matching action 
 
 HTTP 200 and `ok: true` mean the service returned a report, not that every action or application condition succeeded. Read the following facts independently.
 
+On Linux, the controller waits up to 350 ms for the application to repaint before taking the final screenshot of a completed visual action batch. The wait occurs once per batch. It uses at most half the time left after reserving 100 ms for capture. Set `LINUX_VISUAL_SUCCESSOR_DELAY_MS` to adjust the limit or to `0` to disable the wait. Slow applications may still be updating. Check a fresh screenshot before repeating an uncertain action.
+
 | Result field | Interpretation |
 | --- | --- |
 | `admitted`, `grounded`, `dispatched` | Whether the request was accepted, its target resolved, and the operation submitted to the backend. |

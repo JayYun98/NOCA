@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import traceback
 from dataclasses import dataclass
 
@@ -45,6 +46,8 @@ logger = logging.getLogger(__name__)
 
 _TRACEBACK_FRAMES_MAX = 32
 _TRACEBACK_CHARS_MAX = 4_096
+_MIN_CAPTURE_MS = 100
+_REPAINT_POLL_MS = 10
 
 
 @dataclass(frozen=True)
@@ -68,12 +71,14 @@ class BasicSuccessorService:
         visual_state_store: VisualStateStore,
         semantic_service: SemanticObservationService | None = None,
         visual_capture: VisualCaptureService | None = None,
+        linux_visual_successor_delay_ms: int = 0,
     ) -> None:
         self._clock = clock
         self._semantic_store = semantic_state_store
         self._visual_store = visual_state_store
         self._semantic_service = semantic_service
         self._visual_capture = visual_capture
+        self._linux_visual_successor_delay_ms = linux_visual_successor_delay_ms
 
     def capture(
         self,
@@ -86,6 +91,7 @@ class BasicSuccessorService:
         visual_platform: AdapterPlatform | None = None,
         physical_input_token_id: str | None = None,
         base_retention_hold_id: str,
+        batch_completed: bool = True,
     ) -> SuccessorCaptureOutcome:
         policy = plan.actions[-1].successor_policy
         if not policy.create:
@@ -107,6 +113,7 @@ class BasicSuccessorService:
             else:
                 summary = self._capture_visual(
                     plan,
+                    batch_completed=batch_completed,
                     lease_id=lease_id,
                     resource_epoch=root_resource_epoch,
                     action_index=action_index,
@@ -247,10 +254,28 @@ class BasicSuccessorService:
             ),
         )
 
+    def _wait_for_repaint(self, deadline_ns: int, cancellation: Cancellation) -> None:
+        # X11 acknowledges input before the application has painted its response.
+        # Leave the capture minimum and at least half the remaining slack for I/O.
+        now = self._clock.monotonic_ns()
+        slack_ms = (deadline_ns - now) // 1_000_000 - _MIN_CAPTURE_MS
+        delay_ms = min(self._linux_visual_successor_delay_ms, slack_ms // 2)
+        if delay_ms <= 0:
+            return
+        until_ns = now + delay_ms * 1_000_000
+        for _ in range(0, delay_ms, _REPAINT_POLL_MS):
+            cancellation.checkpoint(deadline_ns)
+            remaining_ns = until_ns - self._clock.monotonic_ns()
+            if remaining_ns <= 0:
+                break
+            time.sleep(min(remaining_ns / 1_000_000_000, _REPAINT_POLL_MS / 1000))
+        cancellation.checkpoint(deadline_ns)
+
     def _capture_visual(
         self,
         plan: TransactionExecutionPlan,
         *,
+        batch_completed: bool,
         lease_id: str,
         resource_epoch: int,
         action_index: int,
@@ -267,11 +292,16 @@ class BasicSuccessorService:
             raise _SuccessorUnavailable(
                 "visual successor capture lacks live input ownership"
             )
+        # A stopped batch may still need to release held buttons or keys.
+        if batch_completed and visual_platform == AdapterPlatform.LINUX:
+            self._wait_for_repaint(
+                plan.context.absolute_deadline_monotonic_ns, cancellation
+            )
         remaining_ms = (
             plan.context.absolute_deadline_monotonic_ns
             - self._clock.monotonic_ns()
         ) // 1_000_000
-        if remaining_ms < 100:
+        if remaining_ms < _MIN_CAPTURE_MS:
             raise _SuccessorUnavailable(
                 "insufficient successor capture deadline"
             )

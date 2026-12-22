@@ -427,6 +427,7 @@ async def lifespan(app: FastAPI):
         visual_state_store=visual_state_store,
         semantic_service=semantic_service,
         visual_capture=visual_capture,
+        linux_visual_successor_delay_ms=config.linux_visual_successor_delay_ms,
     )
     coordinator = ActionCoordinator(
         reconciler=reconciler,

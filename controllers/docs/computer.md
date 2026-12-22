@@ -311,6 +311,8 @@ transaction. Use client-side orchestration for waiting between observations.
 
 A successful envelope has `ok`, `request_id`, `data`, and `warnings`. Mutation data contains per-action execution, verification, cleanup, resource-epoch transitions, and successor information. An accepted transaction can still contain a refused, failed, or uncertain action. Native API acceptance is not application-level verification.
 
+On Linux, the controller waits up to 350 ms for the application to repaint before taking the final screenshot of a completed visual action batch. The wait occurs once per batch. It uses at most half the time left after reserving 100 ms for capture. Set `LINUX_VISUAL_SUCCESSOR_DELAY_MS` to adjust the limit or to `0` to disable the wait. Slow applications may still be updating. Check a fresh screenshot before repeating an uncertain action.
+
 | Result field | Interpretation |
 | --- | --- |
 | `admitted`, `grounded`, `dispatched` | Separate admission, target-grounding, and dispatch facts. |
