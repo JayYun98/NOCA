@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import wraps
 from pathlib import Path
 from typing import Literal
 
@@ -52,23 +53,37 @@ included below; load another listed skill with load_capability before starting
 work it covers, and again if it was summarized away.
 Skill text is guidance, not evidence of the target's state.
 """
-INTERACTION_INSTRUCTIONS = COMMON + """Use computer for screenshots and geometry,
+
+
+def coordinate_grid_note(scale: int) -> str:
+    return (f"Use a 0-{scale} grid for capture_px points, regions and zoom_screenshot crops. "
+            f"Both axes run from 0 at the top left to {scale} at the bottom right of the original "
+            "screenshot. Width and height use the same grid. Do not convert to pixels. "
+            "Use desktop_px for absolute desktop coordinates.")
+
+
+def _interaction_instructions(scale: int | None) -> str:
+    units = ("Use capture_px for\nthe displayed screenshot's pixels, or desktop_px for absolute desktop coordinates."
+             if scale is None else coordinate_grid_note(scale))
+    crop = "Crop pixels" if scale is None else "Crop grid coordinates"
+    return COMMON + f"""Use computer for screenshots and geometry,
 accessibility for roots and retained semantic snapshots, and computer_action for
-state-bound desktop actions. Obtain a state_id before acting. Use capture_px for
-the displayed screenshot's pixels, or desktop_px for absolute desktop coordinates.
+state-bound desktop actions. Obtain a state_id before acting. {units}
 Discover a root and capture that root before focused keyboard input. Semantic refs
 belong to their retained snapshot, not to a screenshot or an older state. After an
 action inspect execution, verification, cleanup and successor evidence; an ok HTTP
 envelope is not proof that the action succeeded. Refresh after stale state errors.
 Do not mix semantic and visual targets in an action batch. Prefer advertised
 semantic actions when available. Parser indices are not accessibility refs.
-Use zoom_screenshot to inspect a saved screenshot region locally. Crop pixels are
+Use zoom_screenshot to inspect a saved screenshot region locally. {crop} are
 not screen coordinates; use its mapping back to the original image. A zoom is not
 a fresh observation.
 Clipboard-read and unbounded key-down/up endpoints are unavailable.
 Use hold_key for a bounded key press and type_text for text entry.
 """
 
+
+INTERACTION_INSTRUCTIONS = _interaction_instructions(None)
 PROFILE_INSTRUCTIONS = {
     "computer_use": INTERACTION_INSTRUCTIONS,
     "browser_use": COMMON
@@ -76,6 +91,28 @@ PROFILE_INSTRUCTIONS = {
     "terminal_use": COMMON
     + "Use terminal for target commands and files. Use task_command for agent-side Bash/Python computation and local_file for structured file access; it needs no target terminal. Read anywhere the agent user can read; prepare artifacts in the active task directory. Commands also allow /dev/null and /dev/shm; metadata changes follow OS permissions. For Python multiprocessing use fork or spawn, not forkserver. local_command is a compatibility alias with the same write restriction. Use relative paths or the returned cwd. Temporary files survive steps but not removal of the sandbox /tmp. Use transfer_artifact to exchange files with the target. Inspect return_code and async operation results. A running or timed-out command is not a completed step. Use the target OS path and command syntax.",
 }
+
+
+def profile_instructions(profile: str, scale: int | None = None) -> str:
+    if profile == "computer_use" and scale is not None:
+        return _interaction_instructions(scale)
+    return PROFILE_INSTRUCTIONS[profile]
+
+
+def _grid_tool(tool, scale: int):
+    """Adjust the description only for this executor, retaining the validated signature."""
+    @wraps(tool)
+    async def wrapped(*args, **kwargs):
+        return await tool(*args, **kwargs)
+
+    description = tool.__doc__ or ""
+    if tool.__name__ == "computer_action":
+        example = f'"x":{scale / 2:g},"y":{scale / 4:g}'
+        wrapped.__doc__ = (f"Use the 0-{scale} grid for capture_px points and regions. "
+                           + description.replace('"x":30,"y":14', example))
+    else:
+        wrapped.__doc__ = description.replace("screenshot pixels", f"a 0-{scale} screenshot grid")
+    return wrapped
 
 
 def profile_tools(profile: str, clients: ServiceClients, workspace: Path):
@@ -160,8 +197,12 @@ def profile_tools(profile: str, clients: ServiceClients, workspace: Path):
         return {"waited_seconds": seconds}
 
     if profile == "computer_use":
-        return [clients.interaction.computer, clients.interaction.computer_action,
-                clients.interaction.accessibility, transfer_artifact, transfer_status, wait]
+        interaction = clients.interaction
+        tools = [interaction.computer, interaction.computer_action]
+        scale = interaction.coordinate_scale
+        if scale is not None:
+            tools = [_grid_tool(tool, scale) for tool in tools]
+        return [*tools, interaction.accessibility, transfer_artifact, transfer_status, wait]
     if profile == "browser_use":
         return [clients.browser, wait]
     if profile == "terminal_use":

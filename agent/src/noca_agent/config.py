@@ -9,11 +9,13 @@ import os
 from pathlib import Path
 import re
 import tomllib
-from typing import Literal, Mapping
+from typing import Annotated, Literal, Mapping
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pydantic import field_validator, model_validator
+
+from .compatibility import ModelCompatibility, compatibility
 
 
 PREFIX = "NOCA_AGENT_"
@@ -57,6 +59,11 @@ def nonblank_string(value: str | None) -> str | None:
     return value
 
 
+def _compatibility_override():
+    # Keep existing config output and checkpoint fingerprints unchanged when unset.
+    return Field(default=None, exclude_if=lambda value: value is None)
+
+
 class ModelSettings(SettingsModel):
     api: Literal["chat", "responses"] = "chat"
     model: str = Field(min_length=1)
@@ -74,6 +81,24 @@ class ModelSettings(SettingsModel):
     # Stream chat requests and assemble the response. Some gateways cut off a non-streamed request
     # after a few minutes, which long thinking can exceed; a streamed response stays open.
     stream: bool = False
+    # Optional, per-role escape hatches for custom deployments. Unset values
+    # are resolved at use time so they never follow a remapped router alias.
+    coordinate_scale: Annotated[int, Field(gt=0, le=1_000_000)] | Literal["pixels"] | None = _compatibility_override()
+    flat_actions: bool | None = _compatibility_override()
+    constrained_planner_schema: bool | None = _compatibility_override()
+    repair_json_arguments: bool | None = _compatibility_override()
+    parallel_tool_calls: bool | None = _compatibility_override()
+    force_tool_calls: bool | None = _compatibility_override()
+    omit_tool_patterns: bool | None = _compatibility_override()
+
+    @field_validator("coordinate_scale", mode="before")
+    @classmethod
+    def valid_scale(cls, value):
+        if value is None or value == "pixels" or type(value) is int:
+            return value
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,7}", value):
+            return int(value)  # Environment overrides arrive as strings.
+        raise ValueError("coordinate_scale must be an integer or pixels")
 
     _url = field_validator("base_url")(http_url)
 
@@ -332,6 +357,10 @@ class Settings(SettingsModel):
     transfer: TransferSettings = Field(default_factory=TransferSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     state_dir: Path = Field(default_factory=lambda: Path.home() / ".noca-agent")
+
+    def compatibility_for(self, role: str) -> ModelCompatibility:
+        # SDK models may be supplied directly without any configured entry.
+        return compatibility(self.models.get(role, self.models.get("default")))
 
     def model_for(self, role: str) -> ModelSettings:
         if role not in ROLES:
