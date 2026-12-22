@@ -5,13 +5,38 @@ package harnesscli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"time"
 
+	"github.com/NVIDIA/NOCA/internal/config"
 	"github.com/NVIDIA/NOCA/internal/sandboxcfg"
 	"github.com/NVIDIA/NOCA/internal/sandboxpkg"
+	"github.com/gofrs/flock"
 )
+
+// Hold the same per-sandbox lock across the idle check and either a settings
+// change or task startup. The agent reads the file after the launcher returns.
+func lockSandboxModels(ctx context.Context, target string) (func(), error) {
+	dir := config.FilePath("model-locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("prepare sandbox model lock: %w", err)
+	}
+	name := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(target)))
+	lock := flock.New(filepath.Join(dir, name), flock.SetPermissions(0o600))
+	locked, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return nil, fmt.Errorf("lock sandbox model settings: %w", err)
+	}
+	if !locked {
+		return nil, errors.New("could not lock sandbox model settings")
+	}
+	return func() { _ = lock.Unlock() }, nil
+}
 
 // SandboxModelConfig uses the same task guard and agent as native task start.
 // A view can be taken while a task is active and never writes the sandbox.
@@ -22,6 +47,11 @@ func (c *Client) SandboxModelConfig(ctx context.Context, target, runsDir, operat
 	if operation == "view" {
 		return c.previewModels(ctx, target, runsDir)
 	}
+	unlock, err := lockSandboxModels(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	active, err := c.ActiveTask(ctx, target, runsDir)
 	if err != nil {
 		return nil, err

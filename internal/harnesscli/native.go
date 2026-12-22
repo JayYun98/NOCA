@@ -304,6 +304,13 @@ func (c *Client) nativeStart(ctx context.Context, target, taskID, query, runsDir
 	if !nativeTaskID.MatchString(taskID) {
 		return errors.New("task ID must be 1-128 letters, digits, dots, underscores or hyphens, starting with a letter or digit")
 	}
+	if c.AgentRuntime == sandboxpkg.RuntimeNative {
+		unlock, err := lockSandboxModels(ctx, target)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	if err := c.rejectConflictingActiveTask(ctx, target, taskID, runsDir); err != nil {
 		return err
 	}

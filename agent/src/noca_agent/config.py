@@ -423,11 +423,10 @@ class Settings(SettingsModel):
             raise ConfigurationError("Cannot access state_dir or its parent directory") from None
 
 
-def _apply_sandbox_models(settings: Settings, overrides: dict, env: Mapping[str, str]) -> None:
+def _apply_sandbox_models(settings: Settings, overrides: dict, env_keys: set[str]) -> None:
     """Bind manual choices to the exact upstream selected when they were saved."""
     if not isinstance(overrides, dict) or overrides.keys() - set(ROLES):
         raise ConfigurationError("Invalid sandbox model overrides")
-    env_keys = {key[len(PREFIX):].lower() for key in env if key.startswith(PREFIX)}
     for role, entry in overrides.items():
         if not isinstance(entry, dict) or len(entry) < 2:
             raise ConfigurationError("Invalid sandbox model overrides")
@@ -450,6 +449,20 @@ def _apply_sandbox_models(settings: Settings, overrides: dict, env: Mapping[str,
         for name in _OVERRIDE_FIELDS:
             if name in entry and f"models__{role}__{name}" not in env_keys:
                 setattr(model, name, entry[name])
+
+
+def _model_tables(data: dict):
+    models = data.get("models", {})
+    if not isinstance(models, dict):
+        raise ConfigurationError("Invalid models section")
+    return ((role, model) for role, model in models.items() if isinstance(model, dict))
+
+
+def _router_alias(model: dict) -> str | None:
+    url, alias = model.get("base_url"), model.get("model")
+    if isinstance(url, str) and url.rstrip("/") == _ROUTER_URL and isinstance(alias, str):
+        return alias.strip()
+    return None
 
 
 def load_settings(
@@ -480,25 +493,15 @@ def load_settings(
             raise ConfigurationError("Cannot read configuration: expected a readable, valid TOML file") from None
         _resolve_paths(data, selected.parent)
 
-    # Preview the host's routes without writing the sandbox file or exposing provider settings.
-    if model_profiles is not None:
-        if any(not _is_model_id(alias) or not _is_model_id(profile)
-               for alias, profile in model_profiles.items()):
-            raise ConfigurationError("Invalid model identifier in router profiles")
-        models = data.get("models", {})
-        if not isinstance(models, dict):
-            raise ConfigurationError("Invalid models section")
-        for model in models.values():
-            if isinstance(model, dict) and model.get("base_url") in (_ROUTER_URL, _ROUTER_URL + "/"):
-                alias = model.get("model")
-                if not isinstance(alias, str) or alias not in model_profiles:
-                    raise ConfigurationError("Missing router profile for managed model")
-                model["profile_model"] = model_profiles[alias]
+    file_aliases = {role: _router_alias(model) for role, model in _model_tables(data)}
+    env_keys = set()
     overrides = data.pop("sandbox_model_overrides", None)
     for name, value in env.items():
         if not name.startswith(PREFIX) or name == PREFIX + "CONFIG":
             continue
-        keys = name[len(PREFIX):].lower().split("__")
+        key_path = name[len(PREFIX):].lower()
+        env_keys.add(key_path)
+        keys = key_path.split("__")
         cursor = data
         for key in keys[:-1]:
             if key not in cursor:
@@ -507,6 +510,22 @@ def load_settings(
                 raise ConfigurationError("Environment override conflicts with a configuration section")
             cursor = cursor[key]
         cursor[keys[-1]] = value
+
+    # A saved router profile belongs to the alias in the file. Use the final
+    # alias for previews and drop stale profiles on launch when the route changes.
+    if model_profiles is not None and any(not _is_model_id(alias) or not _is_model_id(profile)
+                                          for alias, profile in model_profiles.items()):
+        raise ConfigurationError("Invalid model identifier in router profiles")
+    for role, model in _model_tables(data):
+        if f"models__{role}__profile_model" in env_keys:
+            continue
+        alias = _router_alias(model)
+        if alias is not None and model_profiles is not None:
+            if alias not in model_profiles:
+                raise ConfigurationError("Missing router profile for managed model")
+            model["profile_model"] = model_profiles[alias]
+        elif alias != file_aliases.get(role):
+            model.pop("profile_model", None)
     if state_dir is not None:
         data["state_dir"] = str(state_dir)
     if mcp_registry_file is not None:
@@ -527,7 +546,7 @@ def load_settings(
     except RuntimeError:
         raise ConfigurationError("Cannot resolve home directory; configure state_dir explicitly") from None
     if overrides is not None:
-        _apply_sandbox_models(settings, overrides, env)
+        _apply_sandbox_models(settings, overrides, env_keys)
     paths = [settings.services.ca_file, settings.parser.ca_file]
     paths.extend(model.ca_file for model in settings.models.values())
     if any(path is not None and not path.is_file() for path in paths):

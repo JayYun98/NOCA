@@ -4,10 +4,12 @@
 package harnesscli
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NVIDIA/NOCA/internal/openshell"
 	"github.com/NVIDIA/NOCA/internal/sandboxcfg"
@@ -65,6 +67,7 @@ func testModelClient(m *modelLaunch) *Client {
 }
 
 func TestNativeStartSavesOnlyOnceBeforeLaunch(t *testing.T) {
+	t.Setenv("NOCA_CREDENTIAL_ROOT", t.TempDir())
 	var m modelLaunch
 	client := testModelClient(&m)
 	if err := client.Start(t.Context(), "sb", "first", "open settings", ""); err != nil {
@@ -79,7 +82,52 @@ func TestNativeStartSavesOnlyOnceBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestNativeStartProtectsOverridesUntilAcknowledged(t *testing.T) {
+	t.Setenv("NOCA_CREDENTIAL_ROOT", t.TempDir())
+	var m modelLaunch
+	first, second := testModelClient(&m), testModelClient(&m)
+	second.ModelOverrides["default"]["flat_actions"] = true
+	checked := false
+	first.Runtime = nativeTestRunner(func(args []string) (openshell.Result, error) {
+		// The launcher returned a PID, but the runner is not yet visible in list.
+		if command, _ := nativeTestCommand(args); command == "events" && !checked {
+			checked = true
+			checkModelChangesDuringStart(t, second)
+		}
+		return m.run(args)
+	})
+	if err := first.Start(t.Context(), "sb", "first", "open settings", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !checked || m.writes != 1 || m.launches != 1 || !strings.Contains(m.config, "flat_actions = false") {
+		t.Fatalf("unexpected settings at startup: %+v", m)
+	}
+}
+
+func checkModelChangesDuringStart(t *testing.T, other *Client) {
+	t.Helper()
+	for _, op := range []string{"start", "set", "reset"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		var err error
+		if op == "start" {
+			err = other.Start(ctx, "sb", "second", "open mail", "")
+		} else {
+			_, err = other.SandboxModelConfig(ctx, "sb", "", op, other.ModelOverrides)
+		}
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("competing %s should wait for startup, got %v", op, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := other.SandboxModelConfig(ctx, "sb", "", "view", nil); err != nil {
+		t.Fatalf("view during startup: %v", err)
+	}
+}
+
 func TestNativeModelConfigRejectsUnsafeChanges(t *testing.T) {
+	t.Setenv("NOCA_CREDENTIAL_ROOT", t.TempDir())
 	for _, scenario := range []string{"active", "old image", "wrong route", "resume"} {
 		t.Run(scenario, func(t *testing.T) {
 			m := modelLaunch{active: scenario == "active", oldImage: scenario == "old image"}
@@ -102,6 +150,7 @@ func TestNativeModelConfigRejectsUnsafeChanges(t *testing.T) {
 }
 
 func TestActiveTaskAllowsOnlyModelView(t *testing.T) {
+	t.Setenv("NOCA_CREDENTIAL_ROOT", t.TempDir())
 	m := modelLaunch{active: true}
 	client := testModelClient(&m)
 	for _, action := range []string{"set", "reset"} {
