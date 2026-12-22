@@ -475,6 +475,29 @@ assert get_type_hints(Store.step_history)["return"] == list[ExecutionResult]
 assert get_type_hints(Store.latest_result)["return"] is ExecutionResult
 """)
 
+    def test_store_result_types_remain_importable(self):
+        self._fresh_process("""import sys
+from noca_agent import store
+assert not hasattr(store, "unknown_attribute")
+assert "noca_agent.executor" not in sys.modules
+from noca_agent.store import ExecutionResult, HumanRequest, Observation, StepOutput
+from noca_agent import executor
+for cls in (ExecutionResult, HumanRequest, Observation, StepOutput):
+    assert cls is getattr(executor, cls.__name__)
+""")
+
+    def test_invalid_result_preserves_reader_errors(self):
+        with self.store.runner("t") as token:
+            self.save(token, results=[self.result()], status="paused")
+        with sqlite3.connect(self.store.path) as db:
+            db.execute("UPDATE steps SET result='{' WHERE task_id='t'")
+        with self.assertRaises(json.JSONDecodeError):
+            self.store.latest_result("t", "s")
+        with self.assertRaisesRegex(StoreError, "invalid_stored_data"):
+            self.store.step_history("t", "s")
+        with self.assertRaisesRegex(StoreError, "invalid_stored_data"):
+            self.store.read_task("t")
+
     def test_cold_snapshot_includes_control_queued_during_import(self):
         with self.store.runner("t") as token:
             self.save(token, results=[self.result()], status="paused")

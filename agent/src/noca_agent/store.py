@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pydantic_ai import RunUsage
 
     import noca_agent.executor
+    from .executor import ExecutionResult, HumanRequest, Observation, StepOutput
 
 TERMINAL = {"succeeded", "failed", "stopped"}
 ACTIVE = {"planning", "running", "pausing"}
@@ -37,6 +38,13 @@ TRANSITIONS = {
     "awaiting_input": {"planning", "running", "pausing", "paused", "failed", "stopped", "interrupted"},
     "interrupted": {"planning", "running", "awaiting_input", "failed", "stopped"},
 }
+
+
+def __getattr__(name: str):
+    # Preserve imports of result types from store without loading them for metadata queries.
+    if name in {"ExecutionResult", "HumanRequest", "Observation", "StepOutput"}:
+        return getattr(noca_agent.executor, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class StoreError(Exception):
@@ -772,5 +780,4 @@ class Store:
             ).fetchone()
         if row is None:
             raise StoreError("unknown_step")
-        with _decode_stored_data():
-            return decode_result(row[0])
+        return decode_result(row[0])
