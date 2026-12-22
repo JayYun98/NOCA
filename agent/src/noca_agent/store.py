@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import asdict
 from functools import cache
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -15,11 +16,13 @@ import sqlite3
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+import noca_agent
+
 if TYPE_CHECKING:
     from pydantic import TypeAdapter
     from pydantic_ai import RunUsage
 
-    from .executor import ExecutionResult
+    import noca_agent.executor
 
 TERMINAL = {"succeeded", "failed", "stopped"}
 ACTIVE = {"planning", "running", "pausing"}
@@ -51,7 +54,7 @@ def _usage_adapter() -> TypeAdapter[RunUsage]:
     return TypeAdapter(RunUsage)
 
 
-def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -> str:
+def encode_result(result: noca_agent.executor.ExecutionResult, *, history_dir: Path | None = None) -> str:
     from pydantic_ai.messages import ModelMessagesTypeAdapter
 
     data = asdict(result)
@@ -81,7 +84,7 @@ def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -
     return json.dumps(data)
 
 
-def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
+def decode_result(value: str, *, load_history: bool = True) -> noca_agent.executor.ExecutionResult:
     from pydantic_ai.messages import ModelMessagesTypeAdapter
 
     from .executor import ExecutionResult, HumanRequest, Observation, StepOutput
@@ -113,6 +116,17 @@ def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
     if data["human_request"] is not None:
         data["human_request"] = HumanRequest(**data["human_request"])
     return ExecutionResult(**data)
+
+
+@contextmanager
+def _decode_stored_data():
+    """Keep the store's read errors when parsing data after the transaction."""
+    try:
+        yield
+    except OSError:
+        raise StoreError("storage_unavailable") from None
+    except (ValueError, TypeError, KeyError):
+        raise StoreError("invalid_stored_data") from None
 
 
 class Store:
@@ -183,6 +197,20 @@ class Store:
         if row is None:
             raise StoreError("task_not_found")
         return row
+
+    @contextmanager
+    def _result_snapshot(self, task_id: str):
+        """Take the final snapshot after any slow first import, without pinning the WAL."""
+        with self._connection() as db:
+            task = self._task(db, task_id)
+            if "executor" in vars(noca_agent) or not db.execute(
+                "SELECT 1 FROM steps WHERE task_id=? LIMIT 1", (task_id,)
+            ).fetchone():
+                yield db, task
+                return
+        import_module(".executor", __package__)
+        with self._connection() as db:
+            yield db, self._task(db, task_id)
 
     def list_tasks(self):
         try:
@@ -355,7 +383,7 @@ class Store:
         expected_revision: int,
         status: str,
         reason: str,
-        results: list[ExecutionResult] = (),
+        results: list[noca_agent.executor.ExecutionResult] = (),
         plan: list[dict] | dict | None = None,
         final: dict | None = None,
         applied_requests: list[str] = (),
@@ -666,8 +694,7 @@ class Store:
         return [path for path in cls._artifacts(result) if not Path(path).is_file()]
 
     def read_task(self, task_id: str):
-        with self._connection() as db:
-            row = self._task(db, task_id)
+        with self._result_snapshot(task_id) as (db, row):
             checkpoint = db.execute(
                 "SELECT json_extract(payload,'$.checkpoint') FROM events WHERE task_id=? "
                 "AND kind='progress' AND json_type(payload,'$.checkpoint')='object' ORDER BY seq DESC LIMIT 1",
@@ -680,6 +707,10 @@ class Store:
                     (task_id,),
                 )
             ]
+            requests = db.execute(
+                "SELECT * FROM requests WHERE task_id=? ORDER BY rowid", (task_id,)
+            ).fetchall()
+        with _decode_stored_data():
             snapshots = [json.loads(value) for value in results]
             decoded = [decode_result(value, load_history=False) for value in results]
             history_paths = []
@@ -705,12 +736,7 @@ class Store:
                 "plan": json.loads(row["plan"]),
                 "final": json.loads(row["final"]) if row["final"] else None,
                 "steps": snapshots,
-                "requests": [
-                    self._request_data(r)
-                    for r in db.execute(
-                        "SELECT * FROM requests WHERE task_id=? ORDER BY rowid", (task_id,)
-                    )
-                ],
+                "requests": [self._request_data(r) for r in requests],
                 "missing_artifacts": [p for r in decoded for p in self._missing(r)]
                 + [p for p in history_paths if not Path(p).is_file()],
             }
@@ -728,25 +754,23 @@ class Store:
                 )
             ]
 
-    def step_history(self, task_id: str, step_id: str, *, load_history: bool = True) -> list[ExecutionResult]:
-        with self._connection() as db:
-            self._task(db, task_id)
-            return [
-                decode_result(row[0], load_history=load_history)
-                for row in db.execute(
-                    "SELECT result FROM steps WHERE task_id=? AND id=? ORDER BY revision",
-                    (task_id, step_id),
-                )
-            ]
+    def step_history(self, task_id: str, step_id: str, *, load_history: bool = True) -> list[noca_agent.executor.ExecutionResult]:
+        with self._result_snapshot(task_id) as (db, _):
+            rows = db.execute(
+                "SELECT result FROM steps WHERE task_id=? AND id=? ORDER BY revision",
+                (task_id, step_id),
+            ).fetchall()
+        with _decode_stored_data():
+            return [decode_result(row[0], load_history=load_history) for row in rows]
 
-    def latest_result(self, task_id: str, step_id: str) -> ExecutionResult:
+    def latest_result(self, task_id: str, step_id: str) -> noca_agent.executor.ExecutionResult:
         """Load one step's current result; older revisions' histories are not needed."""
-        with self._connection() as db:
-            self._task(db, task_id)
+        with self._result_snapshot(task_id) as (db, _):
             row = db.execute(
                 "SELECT result FROM steps WHERE task_id=? AND id=? ORDER BY revision DESC LIMIT 1",
                 (task_id, step_id),
             ).fetchone()
         if row is None:
             raise StoreError("unknown_step")
-        return decode_result(row[0])
+        with _decode_stored_data():
+            return decode_result(row[0])
