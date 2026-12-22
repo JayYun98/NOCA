@@ -13,11 +13,15 @@ import re
 from uuid import uuid4
 
 from openai import APIConnectionError
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.usage import RequestUsage
+
+from .argument_repair import decode_json_strings
+from .compatibility import ModelCompatibility
+from .model_compat import adapt_tool_schemas, rejected_schema
 
 
 # Provider statuses that describe a temporary condition, not a rejected request.
@@ -126,6 +130,9 @@ class AuditHooks(Hooks):
         self.audit = audit
         self.audit_request = on_request
         self.retry_policy = retry
+        self.repair_json_arguments = False
+        self.compatibility = ModelCompatibility()
+        self.schema_mode = None
         self._pause = pause
         self.turn = 0
         self.request_id = None
@@ -168,6 +175,9 @@ class AuditHooks(Hooks):
         self.emit("model_request", model=request_context.model.model_name,
                   instructions=request_context.model_request_parameters.instruction_parts,
                   messages=list(reversed(messages)))
+        if self.schema_mode:
+            params = adapt_tool_schemas(request_context.model_request_parameters, self.schema_mode)
+            return replace(request_context, model_request_parameters=params)
         return request_context
 
     async def after_model_request(self, ctx, *, request_context, response):
@@ -178,9 +188,35 @@ class AuditHooks(Hooks):
         self.emit("model_error", error=type(error).__name__)
         raise error
 
+    def repair_arguments(self, args, tool_def, event, **metadata):
+        schema = getattr(tool_def, "parameters_json_schema", None)
+        if not self.repair_json_arguments or not schema:
+            return args
+        fixed, paths = decode_json_strings(args, schema)
+        if paths:
+            self.emit(event, repair="json_string", paths=paths, **metadata)
+        return fixed
+
+    async def before_tool_validate(self, ctx, *, call, tool_def, args):
+        # MCP approval and relay bind the exact arguments returned by the model.
+        if call.tool_name.startswith("mcp_"):
+            return args
+        return self.repair_arguments(args, tool_def, "tool_args_repaired",
+                                     call_id=call.tool_call_id, tool=call.tool_name)
+
     async def on_tool_validate_error(self, ctx, *, call, tool_def, args, error):
         self.emit("tool_validation_error", call_id=call.tool_call_id, tool=call.tool_name,
                   error=type(error).__name__)
+        # Use the SDK's existing correction turn. Do not accept invalid arguments
+        # or run the agent a second time.
+        if (self.compatibility.retry_flat_actions and self.schema_mode is None
+                and call.tool_name == "computer_action" and isinstance(error, ValidationError)):
+            issues = error.errors(include_input=False, include_url=False)
+            if any(e["loc"][:1] == ("actions",) and len(e["loc"]) <= 2 and e["type"] in
+                   {"list_type", "dict_type", "model_attributes_type", "union_tag_invalid", "union_tag_not_found"}
+                   for e in issues):
+                self.schema_mode = "flat_actions"
+                self.emit("schema_fallback", mode=self.schema_mode, reason="action_shape")
         raise error
 
     async def before_tool_execute(self, ctx, *, call, tool_def, args):
@@ -222,14 +258,31 @@ class _RetryModel(WrapperModel):
                 response = await self.wrapped.request(messages, model_settings, model_request_parameters)
             except Exception as error:
                 retry += 1
-                delay = self.hooks.retry_policy.delay(error, retry, time.monotonic() - started)
+                elapsed = time.monotonic() - started
+                policy = self.hooks.retry_policy
+                delay = policy.delay(error, retry, elapsed)
+                schema_retry = False
+                if (delay is None and self.hooks.schema_mode is None and retry <= policy.retries
+                        and elapsed < policy.window_seconds):
+                    mode = rejected_schema(error, self.hooks.compatibility)
+                    if mode:
+                        adapted = adapt_tool_schemas(model_request_parameters, mode)
+                        if adapted != model_request_parameters:
+                            # Confirm the request budget before reporting a schema retry.
+                            self.hooks.reserve_retry()
+                            schema_retry = True
+                            self.hooks.schema_mode = mode
+                            model_request_parameters = adapted
+                            self.hooks.emit("schema_fallback", mode=mode, reason="provider_rejection")
+                            delay = 0
                 if delay is None:
                     raise
                 self.hooks.emit("model_error", error=type(error).__name__)
                 self.hooks.emit("model_retry", attempt=retry + 1, error=type(error).__name__,
                                 status=getattr(error, "status_code", None), delay_seconds=round(delay, 2))
-                await self.hooks.pause(delay)
-                self.hooks.reserve_retry()
+                if not schema_retry:
+                    await self.hooks.pause(delay)
+                    self.hooks.reserve_retry()
                 continue
             if (response.finish_reason == "content_filter"
                     and self.hooks.retry_policy.retry_filtered(retry + 1, filtered + 1, time.monotonic() - started)):

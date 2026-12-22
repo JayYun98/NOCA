@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx2
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import ModelResponse, ToolCallPart, RetryPromptPart
@@ -22,6 +23,7 @@ from pydantic_ai.models.function import FunctionModel
 from noca_agent.config import load_settings
 from noca_agent.planner import repair_plan_arguments, Plan, create_plan, assess_task
 from noca_agent.executor import configured_model
+from noca_agent.skill_library import MAX_ASSIGNED, SKILLS_DIR_ENV, load_library
 from test_config import VALID
 
 
@@ -146,6 +148,82 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         config = Path(self.temp.name) / "config.toml"
         config.write_text(VALID, encoding="utf-8")
         self.settings = load_settings(config, environ={})
+
+    async def proposed_schema(self, context=None, steps=None):
+        schemas = {}
+
+        def model(messages, info):
+            schemas.update({t.name: t.parameters_json_schema for t in info.output_tools})
+            return ModelResponse(parts=[ToolCallPart("propose_plan", {"steps": steps or [step("a")]})])
+
+        result = await create_plan("Verify", settings=self.settings, request_budget=1,
+                                   context=context, model=FunctionModel(model))
+        self.assertIsInstance(result.output, Plan)
+        return schemas["propose_plan"]
+
+    async def test_constrained_initial_plan_schema_is_per_request(self):
+        self.settings.limits.max_steps = 1
+        baseline = await self.proposed_schema()
+        self.settings.models["default"].constrained_planner_schema = True
+        with patch.dict(os.environ, {SKILLS_DIR_ENV: self.temp.name}):
+            schema = await self.proposed_schema(context={"plan": None})
+        validate = Draft202012Validator(schema).is_valid
+        valid = {"id": "a", "description": "Check", "profile": "browser_use"}
+        self.assertTrue(validate({"steps": [valid]}))
+        self.assertFalse(validate({"steps": [valid, {**valid, "id": "b"}]}))
+        for key in ("description", "profile"):
+            self.assertFalse(validate({"steps": [{**valid, key: None}]}))
+            self.assertFalse(validate({"steps": [{k: v for k, v in valid.items() if k != key}]}))
+        self.assertFalse(validate({"steps": [{**valid, "skills": ["invented"]}]}))
+        self.assertFalse(validate({"steps": [{"id": "a", "reuse": True}]}))
+        self.assertFalse({"skills", "reuse"} & set(schema["$defs"]["PlanStep"]["properties"]))
+        self.settings.models["default"].constrained_planner_schema = False
+        self.assertEqual(await self.proposed_schema(), baseline)
+        self.assertEqual(baseline["$defs"]["PlanStep"]["required"], ["id"])
+
+    async def test_constrained_replacement_advertises_references_and_real_skills(self):
+        self.settings.models["default"].constrained_planner_schema = True
+        previous = {"steps": [step("a")]}
+        reference = {"id": "a", "reuse": True}
+        fresh = {"id": "b", "description": "Check", "profile": "browser_use",
+                 "dependencies": ["a"], "skills": ["web-browsing"]}
+        directory = Path(__file__).parent / "fixtures" / "skills"
+        with patch.dict(os.environ, {SKILLS_DIR_ENV: str(directory)}):
+            schema = await self.proposed_schema(context={"plan": previous}, steps=[reference, fresh])
+            skills = schema["$defs"]["PlanStep"]["properties"]["skills"]
+            self.assertEqual(skills["items"]["enum"], sorted(load_library()))
+            self.assertEqual(skills["maxItems"], MAX_ASSIGNED)
+            self.assertTrue(skills["uniqueItems"])
+            validate = Draft202012Validator(schema).is_valid
+            self.assertTrue(validate({"steps": [reference, fresh]}))
+            self.assertFalse(validate({"steps": [{"id": "a"}, fresh]}))
+            self.assertFalse(validate({"steps": [{**reference, "description": "replace"}, fresh]}))
+            for invalid in (["unknown"], ["web-browsing"] * 2, sorted(load_library())):
+                self.assertFalse(validate({"steps": [reference, {**fresh, "skills": invalid}]}))
+            self.settings.skills.enabled = False
+            disabled = await self.proposed_schema()
+            self.assertNotIn("skills", disabled["$defs"]["PlanStep"]["properties"])
+
+    async def test_json_repairs_are_opt_in_and_still_require_valid_plans(self):
+        payload = {"steps": json.dumps([{**step("private"), "dependencies": "[]"}])}
+        events = []
+
+        def model(messages, info):
+            return ModelResponse(parts=[ToolCallPart("propose_plan", json.dumps(payload))])
+
+        async def propose():
+            return await create_plan("Check", settings=self.settings, request_budget=1,
+                                     model=FunctionModel(model), audit=events.append)
+
+        self.assertIsNone((await propose()).output)
+        self.settings.models["default"].repair_json_arguments = True
+        result = await propose()
+        self.assertEqual(result.output.steps[0].id, "private")
+        repairs = [e for e in events if e["event"] == "plan_arguments_repaired"]
+        self.assertEqual([e["paths"] for e in repairs], [["$.steps", "$.steps[0].dependencies"]])
+        self.assertNotIn("private", str(repairs))
+        payload["steps"] = json.dumps([step("a", ["a"])])
+        self.assertIsNone((await propose()).output)
 
     async def test_real_sdk_returns_typed_plan_without_execution_tools(self):
         data = {"steps": [step("desktop", profile="computer_use"),
