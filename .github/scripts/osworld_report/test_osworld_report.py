@@ -106,8 +106,33 @@ class RunDataTests(unittest.TestCase):
             run = load_run(make_run(Path(tmp), scores={"075": "0.9999999999999999", "084": "0.99999"}), "2.1")
         self.assertEqual([t.task_id for t in run.tasks if t.passed], ["075"])
 
+    def test_nonfinite_csv_cells_are_missing_and_later_rows_still_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_run(Path(tmp), scores={"012": "", "014": "1"})
+            (root / "results.csv").write_text(
+                "task_id,attempt1_score,attempt1_predictions,attempt1_minutes,harness_reruns\n"
+                "012,+Inf,NaN,1e999,-Infinity\n"
+                "014,1,12.0,3.5,2\n"
+            )
+            run = load_run(root, "2.1")
+        missing, valid = run.tasks
+        self.assertEqual((missing.score, missing.predictions, missing.minutes, missing.harness_reruns),
+                         (None, None, None, 0))
+        self.assertEqual((valid.score, valid.predictions, valid.minutes, valid.harness_reruns), (1, 12, 3.5, 2))
+        self.assertEqual(run.scored, [valid])
+        self.assertEqual((run.passes, run.mean), (1, 0.5))
+
 
 class ReportTests(unittest.TestCase):
+    def test_nonfinite_scores_cannot_add_passes_or_corrupt_the_report(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rep, "BUCKET", ""):
+            root = make_run(Path(tmp), scores={"012": "NaN", "014": "inf", "025": "0.75"})
+            out = Path(tmp) / "out"
+            rep.main(["--benchmark", "2.1", "--run-dir", str(root), "--out-dir", str(out), "--no-analysis"])
+            data = json.loads(next(out.glob("*.json")).read_text())
+        self.assertEqual(data["scores"], {"012": None, "014": None, "025": 0.75})
+        self.assertEqual((data["pass"], data["tasks"], data["mean"]), (0, 3, 0.25))
+
     def test_previous_entry_is_latest_full_run_of_same_benchmark(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = load_run(make_run(Path(tmp)), "2.1")
