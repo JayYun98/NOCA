@@ -1054,6 +1054,9 @@ func TestTaskStartHelpMentionsConditionalQueryRequirement(t *testing.T) {
 	if !strings.Contains(output, "--approve-tools") {
 		t.Fatalf("tool approval option missing from help: %q", output)
 	}
+	if !strings.Contains(output, "--model-config") || !strings.Contains(output, "future tasks") {
+		t.Fatalf("persistent model config option missing from help: %q", output)
+	}
 	if strings.Contains(output, "--runs-dir") {
 		t.Fatalf("help = %q", output)
 	}

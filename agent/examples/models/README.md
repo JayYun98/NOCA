@@ -1,8 +1,7 @@
 # Recommended model configurations
 
-NOCA selects these settings automatically for recognized model IDs. If you use
-the managed CLI, keep selecting your model as usual. These optional TOML files
-show the settings for a standalone `noca-agent` deployment.
+NOCA selects these settings automatically for recognized model IDs. These optional TOML files
+work with the managed CLI and standalone `noca-agent` deployments.
 
 | Model | What the example enables |
 | --- | --- |
@@ -31,7 +30,25 @@ for each new plan step. Its desktop tools and pixel coordinates stay unchanged.
 family defaults. It enables JSON argument repair and keeps the original planner
 and tool schemas. NOCA can retry without regexes if the endpoint rejects them.
 
-## Use an example
+## Use the managed CLI
+
+Select your model as usual. To inspect the automatic settings or save an
+explicit configuration, run these commands from the repository root with
+a regular native sandbox named `desktop` routed to `qwen/qwen3.6-35b-a3b`.
+
+```bash
+noca sandbox config view desktop
+noca sandbox config set desktop --file agent/examples/models/qwen3.6-35b-a3b.toml
+```
+
+Alternatively, pass `--model-config agent/examples/models/qwen3.6-35b-a3b.toml`
+on a new `noca task start` with `--query`. Either method replaces the sandbox's
+saved overrides for future tasks. The CLI checks the model ID, ignores the
+example's placeholder URLs and keeps your routing and credentials. A different
+upstream profile disables the saved overrides. To clear them, run
+`noca sandbox config reset desktop` when no task is active.
+
+## Use a standalone agent
 
 For a new task, copy one file and replace `model`, `base_url` and
 `services.base_host` with values for your endpoint and target. Supply a key

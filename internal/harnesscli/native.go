@@ -311,7 +311,14 @@ func (c *Client) nativeStart(ctx context.Context, target, taskID, query, runsDir
 	if err != nil {
 		return err
 	}
-	if c.ModelProfiles != nil {
+	if c.ModelOverrides != nil {
+		if query == "" {
+			return errors.New("--model-config is only supported for new tasks")
+		}
+		if err := c.setModelOverrides(ctx, target, runsDir, c.ModelOverrides); err != nil {
+			return err
+		}
+	} else if c.ModelProfiles != nil {
 		if err := sandboxcfg.SyncModelProfiles(ctx, c.Runtime, target, c.ModelProfiles); err != nil {
 			return err
 		}

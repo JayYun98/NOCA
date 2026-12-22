@@ -74,6 +74,45 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(settings.model_for("planner").model, "planner")
         self.assertIsNone(settings.model_for("planner").api_key)
 
+    def test_sandbox_overrides_follow_only_the_bound_upstream_and_role(self):
+        router = "http://host.openshell.internal:8090/v1"
+        upstream = "local:qwen/qwen3.6-35b-a3b"
+        header = (f'sandbox_model_overrides = {{default = {{profile_model="{upstream}", '
+                  'coordinate_scale="pixels", flat_actions=false, repair_json_arguments=false}}\n')
+        base = VALID.replace("https://model.example/v1", router).replace(
+            'model = "test-model"', f'model = "noca/general"\nprofile_model = "{upstream}"')
+        base += f'\n[models.planner]\nmodel="noca/planning"\nbase_url="{router}"\nprofile_model="{upstream}"\n'
+        self.config.write_text(header + base)
+        settings = load_settings(self.config, environ={})
+        self.assertEqual(settings.model_for("computer_use").model, "noca/general")
+        self.assertIsNone(settings.compatibility_for("computer_use").coordinate_scale)
+        self.assertFalse(settings.compatibility_for("computer_use").flat_actions)
+        self.assertTrue(settings.compatibility_for("planner").flat_actions)
+        self.assertTrue(settings.compatibility_for("planner").repair_json_arguments)
+        settings = load_settings(self.config, environ={"NOCA_AGENT_MODELS__DEFAULT__COORDINATE_SCALE": "250"})
+        self.assertEqual(settings.compatibility_for("computer_use").coordinate_scale, 250)
+
+        for edited in (base.replace(upstream, "anthropic:claude-opus-5-5"),
+                       base.replace(upstream, "openai:gpt-6-astra"),
+                       base.replace(upstream, "openai:qwen/qwen3.6-35b-a3b"),
+                       base.replace(router, "https://other.example/v1")):
+            with self.subTest(edited=edited):
+                self.config.write_text(edited)
+                reference = load_settings(self.config, environ={})
+                self.config.write_text(header + edited)
+                current = load_settings(self.config, environ={})
+                self.assertEqual(current.model_dump(mode="json"), reference.model_dump(mode="json"))
+                self.assertEqual(current.model_settings()["default"]["inactive_overrides_for"], upstream)
+
+    def test_malformed_sandbox_overrides_are_rejected_without_echoing_data(self):
+        for entry in ('model="secret"', 'api_key="secret"', 'coordinate_scale=0',
+                      'coordinate_scale=true', 'flat_actions="false"', 'retry_flat_actions=true'):
+            with self.subTest(entry=entry), self.assertRaises(ConfigurationError) as raised:
+                self.config.write_text(VALID + '\n[sandbox_model_overrides.default]\n'
+                                       'profile_model="local:qwen"\n' + entry + '\n')
+                load_settings(self.config, environ={})
+            self.assertNotIn("secret", str(raised.exception))
+
     def test_browser_override_and_environment_precedence(self):
         self.config.write_text(VALID + '\n[models.browser_use]\nmodel="browser"\nbase_url="https://browser-model.example/v1"\n')
         settings = load_settings(self.config, environ={})

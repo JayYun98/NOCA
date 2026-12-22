@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import os
+from dataclasses import asdict
 from pathlib import Path
 import re
 import tomllib
 from typing import Annotated, Literal, Mapping
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, ValidationError
 from pydantic import field_validator, model_validator
 
 from .compatibility import ModelCompatibility, compatibility
@@ -20,6 +21,9 @@ from .compatibility import ModelCompatibility, compatibility
 
 PREFIX = "NOCA_AGENT_"
 ROLES = ("default", "planner", "computer_use", "browser_use", "terminal_use", "vision")
+_ROUTER_URL = "http://host.openshell.internal:8090/v1"
+_OVERRIDE_FIELDS = ("coordinate_scale", "flat_actions", "constrained_planner_schema",
+                    "repair_json_arguments", "parallel_tool_calls", "force_tool_calls", "omit_tool_patterns")
 
 
 class ConfigurationError(ValueError):
@@ -62,6 +66,17 @@ def nonblank_string(value: str | None) -> str | None:
 def _compatibility_override():
     # Keep existing config output and checkpoint fingerprints unchanged when unset.
     return Field(default=None, exclude_if=lambda value: value is None)
+
+
+def _is_model_id(value: str) -> bool:
+    # An operator may accidentally paste an endpoint or key into a model field.
+    return (len(value) <= 1024
+            and re.fullmatch(r"[a-z0-9][a-z0-9._+-]*(?:[/:][a-z0-9][a-z0-9._+-]*)*", value, re.I) is not None
+            and not re.search(r"(?:^|[/:])(?:sk-|nvapi-|hf_|ghp_|github_pat_|AIza[\w-]{35})", value, re.I))
+
+
+def _public_model_id(value: str | None) -> str | None:
+    return value if value is None or _is_model_id(value) else "[redacted]"
 
 
 class ModelSettings(SettingsModel):
@@ -357,6 +372,22 @@ class Settings(SettingsModel):
     transfer: TransferSettings = Field(default_factory=TransferSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     state_dir: Path = Field(default_factory=lambda: Path.home() / ".noca-agent")
+    # Only inspection needs inactive bindings. They must not affect resumable task fingerprints.
+    _inactive_overrides: dict[str, str] = PrivateAttr(default_factory=dict)
+
+    def model_settings(self) -> dict:
+        """Return just the selected models and tool behavior, never credentials or endpoints."""
+        result = {}
+        for role, model in self.models.items():
+            result[role] = {
+                "model": _public_model_id(model.model),
+                "profile_model": _public_model_id(model.profile_model),
+                "overrides": model.model_dump(include=set(_OVERRIDE_FIELDS), exclude_none=True),
+                "effective": asdict(self.compatibility_for(role)),
+            }
+            if role in self._inactive_overrides:
+                result[role]["inactive_overrides_for"] = _public_model_id(self._inactive_overrides[role])
+        return result
 
     def compatibility_for(self, role: str) -> ModelCompatibility:
         # SDK models may be supplied directly without any configured entry.
@@ -392,6 +423,35 @@ class Settings(SettingsModel):
             raise ConfigurationError("Cannot access state_dir or its parent directory") from None
 
 
+def _apply_sandbox_models(settings: Settings, overrides: dict, env: Mapping[str, str]) -> None:
+    """Bind manual choices to the exact upstream selected when they were saved."""
+    if not isinstance(overrides, dict) or overrides.keys() - set(ROLES):
+        raise ConfigurationError("Invalid sandbox model overrides")
+    env_keys = {key[len(PREFIX):].lower() for key in env if key.startswith(PREFIX)}
+    for role, entry in overrides.items():
+        if not isinstance(entry, dict) or len(entry) < 2:
+            raise ConfigurationError("Invalid sandbox model overrides")
+        profile = entry.get("profile_model")
+        if not isinstance(profile, str) or not re.fullmatch(r"[a-z0-9_-]+:[^\s]+", profile):
+            raise ConfigurationError("Invalid sandbox model profile")
+        model = settings.models.get(role)
+        for name, value in entry.items():
+            if name == "profile_model":
+                continue
+            if name == "coordinate_scale":
+                valid = value == "pixels" or (type(value) is int and 1 <= value <= 1_000_000)
+            else:
+                valid = name in _OVERRIDE_FIELDS and type(value) is bool
+            if not valid:
+                raise ConfigurationError("Invalid sandbox model compatibility setting")
+        if model is None or model.base_url != _ROUTER_URL or model.profile_model != profile:
+            settings._inactive_overrides[role] = profile
+            continue
+        for name in _OVERRIDE_FIELDS:
+            if name in entry and f"models__{role}__{name}" not in env_keys:
+                setattr(model, name, entry[name])
+
+
 def load_settings(
     config_path: Path | None = None,
     *,
@@ -399,6 +459,7 @@ def load_settings(
     mcp_registry_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
     resolve_credentials: bool = True,
+    model_profiles: Mapping[str, str] | None = None,
 ) -> Settings:
     """Precedence: defaults < explicit TOML < namespaced environment < CLI paths.
 
@@ -419,6 +480,21 @@ def load_settings(
             raise ConfigurationError("Cannot read configuration: expected a readable, valid TOML file") from None
         _resolve_paths(data, selected.parent)
 
+    # Preview the host's routes without writing the sandbox file or exposing provider settings.
+    if model_profiles is not None:
+        if any(not _is_model_id(alias) or not _is_model_id(profile)
+               for alias, profile in model_profiles.items()):
+            raise ConfigurationError("Invalid model identifier in router profiles")
+        models = data.get("models", {})
+        if not isinstance(models, dict):
+            raise ConfigurationError("Invalid models section")
+        for model in models.values():
+            if isinstance(model, dict) and model.get("base_url") in (_ROUTER_URL, _ROUTER_URL + "/"):
+                alias = model.get("model")
+                if not isinstance(alias, str) or alias not in model_profiles:
+                    raise ConfigurationError("Missing router profile for managed model")
+                model["profile_model"] = model_profiles[alias]
+    overrides = data.pop("sandbox_model_overrides", None)
     for name, value in env.items():
         if not name.startswith(PREFIX) or name == PREFIX + "CONFIG":
             continue
@@ -450,6 +526,8 @@ def load_settings(
         raise ConfigurationError(f"Invalid configuration: {fields}") from None
     except RuntimeError:
         raise ConfigurationError("Cannot resolve home directory; configure state_dir explicitly") from None
+    if overrides is not None:
+        _apply_sandbox_models(settings, overrides, env)
     paths = [settings.services.ca_file, settings.parser.ca_file]
     paths.extend(model.ca_file for model in settings.models.values())
     if any(path is not None and not path.is_file() for path in paths):

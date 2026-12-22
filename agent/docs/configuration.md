@@ -15,6 +15,7 @@ noca-agent [--config PATH] [--state-dir PATH] [--mcp-registry PATH] <command> ..
 | Command | Purpose |
 |---|---|
 | `config` | Show the resolved configuration with secrets redacted. Add `--check` to also verify that model and service settings are complete and the state directory is usable. Offline; creates nothing. |
+| `config --model-settings` | Show configured model roles, upstream IDs, explicit compatibility settings and effective behavior. The managed CLI uses `--model-profiles` with this option to preview the current routes without changing the file. |
 | `run --task-id ID --query TEXT --mode sequential\|parallel [--approve-tools]` | Create and run a task. A query and a mode are required; there is no default objective. Without `--approve-tools`, actions that could change the target pause for your approval. With it, tool execution is pre-approved for the whole task (the choice is saved, so `resume` keeps it), except file transfers that overwrite an existing destination. |
 | `list` | List saved tasks without running anything. |
 | `status`, `result --task-id ID` | Show a task's progress or final result. |
@@ -158,7 +159,11 @@ do not configure. It can be left out if every role has an entry.
 
 The [recommended model configurations](../examples/models/) show the settings
 for each covered release. These files are optional. Managed deployments already
-select the defaults below.
+select the defaults below. Use `noca sandbox config view <sandbox>` to see
+the effective settings. The [managed CLI](../examples/models/README.md#use-the-managed-cli)
+can save overrides per sandbox. It owns the `sandbox_model_overrides` table in the
+sandbox TOML. Only matching upstream profiles use the saved settings, and explicit
+agent environment values take precedence.
 
 Select a model as usual. For each role, the native agent checks `profile_model`
 when available and otherwise uses `model`. It matches the complete release name
