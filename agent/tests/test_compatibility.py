@@ -45,7 +45,7 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(path.stem, model.model.rsplit("/", 1)[-1].lower())
                 automatic = ModelSettings(model=model.model, base_url=model.base_url)
                 expected = compatibility(automatic)
-                self.assertTrue(expected.repair_json_arguments)
+                self.assertNotEqual(expected, defaults)
                 # Automatic matching must not hide a missing setting in the example.
                 overrides = {key: value for key, value in asdict(expected).items()
                              if key in ModelSettings.model_fields and value != getattr(defaults, key)}
@@ -54,8 +54,9 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
                 for role in ROLES:
                     self.assertEqual(settings.compatibility_for(role), expected)
                 for planning in (True, False):
-                    body, _ = await self._request(model, planning=planning, stringified=True)
-                    reference, _ = await self._request(automatic, planning=planning, stringified=True)
+                    repair = expected.repair_json_arguments
+                    body, _ = await self._request(model, planning=planning, stringified=repair)
+                    reference, _ = await self._request(automatic, planning=planning, stringified=repair)
                     self.assertEqual(body, reference)
 
     def test_role_fallback_and_switching_the_upstream_never_modify_an_alias(self):
@@ -81,8 +82,10 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
                                                    "DeepSeek-V4.1-Flash-1214")),
             ("nvidia/nemotron-3.5-super-vl", ("lab/Nemotron-3.5-Super-VL",
                                               "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16")),
+            ("thinkingmachines/inkling-2-mini", ("team/Inkling-2-Mini",)),
             ("google/gemma-4-31b-it", ("lab/Gemma-4-31B-IT",)),
             ("qwen/qwen4-35b-a3b", ("lab/Qwen4-35B-A3B",)),
+            ("qwen/qwen3.5-35b-a3b", ("lab/Qwen3.5-35B-A3B",)),
             ("qwen/qwen3.6-35b-a3b", ("lab/Qwen3.6-35B-A3B",)),
             ("qwen/qwen3.6-27b", ("lab/Qwen3.6-27B",)),
         ):
@@ -131,6 +134,18 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
         explicit = entry("local:qwen3.5-9b", flat_actions=False, omit_tool_patterns=False,
                          repair_json_arguments=False)
         self.assertEqual(compatibility(explicit), ModelCompatibility(flat_actions=False))
+
+    def test_qwen35_35b_uses_grid_without_other_release_overrides(self):
+        model = entry("openai:qwen/qwen3.5-35b-a3b")
+        self.assertEqual(compatibility(model), ModelCompatibility(
+            coordinate_scale=1000, repair_json_arguments=True,
+            retry_without_patterns=True, retry_flat_actions=True))
+        model.coordinate_scale = "pixels"
+        self.assertIsNone(compatibility(model).coordinate_scale)
+        model.coordinate_scale = 500
+        self.assertEqual(compatibility(model).coordinate_scale, 500)
+        for name in ("qwen3.5-35b-a3b:tee", "qwen3.5-35b-a3b-fp8", "qwen3.5-35b-a3b/gpt-6-luna"):
+            self.assertIsNone(compatibility(entry("local:" + name)).coordinate_scale)
 
     def test_qwen36_grid_only_applies_to_exact_releases_and_respects_overrides(self):
         for name in ("Qwen3.6-35B-A3B", "Qwen3.6-27B"):
@@ -238,7 +253,7 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_desktop_verification_guidance_is_scoped_to_qwen36(self):
         prior = {"previous": [Observation("obs-1", "computer_action", "call-1", {})]}
-        for name in ("Qwen3.6-27B", "Qwen3.6-35B-A3B", "Qwen3.8-27B", "Qwen4-35B-A3B",
+        for name in ("Qwen3.5-35B-A3B", "Qwen3.6-27B", "Qwen3.6-35B-A3B", "Qwen3.8-27B", "Qwen4-35B-A3B",
                      "gpt-6-luna", "claude-opus-5-5", "gemini-3-pro"):
             with self.subTest(name=name):
                 model = entry("local:team/" + name)
@@ -259,6 +274,20 @@ class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
         for profile in ("browser_use", "terminal_use"):
             body, _ = await self._request(entry("local:Qwen3.6-27B"), profile=profile, prior_observations=prior)
             self.assertNotIn("Never repeat a completed action just to verify it", json.dumps(body["messages"]))
+
+    async def test_inkling_mini_requires_step_fields_only_for_the_exact_release(self):
+        model = entry("local:team/Inkling-2-Mini")
+        self.assertEqual(compatibility(model), ModelCompatibility(constrained_planner_schema=True))
+        _, tools = await self._request(model, planning=True)
+        required = tools["propose_plan"]["$defs"]["PlanStep"]["required"]
+        self.assertTrue({"description", "profile"}.issubset(required))
+        automatic, _ = await self._request(model)
+        model.constrained_planner_schema = False
+        self.assertEqual(compatibility(model), ModelCompatibility())
+        unchanged, _ = await self._request(model)
+        self.assertEqual(automatic, unchanged)
+        for name in ("inkling-2-small", "inkling-2-mini-preview", "inkling-2-mini/gpt-6-luna"):
+            self.assertEqual(compatibility(entry("openai:" + name)), ModelCompatibility())
 
     async def test_hosted_pattern_limit_affects_advertisement_only(self):
         for identity in ("openai:moonshotai/kimi-k3.1-pro", "local:deepseek/deepseek-v4.1-flash-1214",

@@ -122,7 +122,7 @@ Select a model as usual. The native agent uses the upstream `profile_model` or d
 models. The agent matches the complete name after the last slash, ignoring case.
 For example, `GLM-5.3-Flash` and `team/models/glm-5.3-flash` match the same release.
 Each role resolves independently without a setup command or test request.
-GPT, Opus, Gemini, Qwen3.8 and unknown IDs keep their existing defaults.
+GPT, Opus, Sonnet, Gemini, Qwen3.8 and unknown IDs keep their existing defaults.
 
 See the [recommended model configurations](https://github.com/NVIDIA/NOCA/tree/main/agent/examples/models)
 for optional standalone TOML examples. Managed deployments select these settings
@@ -137,8 +137,9 @@ regular expressions in tool schemas. Qwen can also recover from unsupported
 or malformed action formats. Recovery respects existing request limits,
 validation and approvals. Explicit settings override automatic choices.
 
-Finish tasks before changing coordinate units, including when
-upgrading a Nemotron or Gemma task from pixels to a 0–1000 grid.
+Finish active desktop tasks before upgrading a model that switches from
+pixels to a 0–1000 grid. This includes Qwen3.5 35B A3B. NOCA rejects
+incompatible checkpoints to prevent an approved click from moving.
 
 The agent stops a chat stream if the decoded response exceeds 50 MiB, including event framing. Keep the same streaming setting when resuming a chat task. Before downgrading to an agent that predates streaming, finish active streaming tasks or retain a compatible agent and the original configuration for recovery. Older agents reject the `stream` key, and removing it cannot restore a streaming chat checkpoint.
 

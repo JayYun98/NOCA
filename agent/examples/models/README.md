@@ -17,9 +17,15 @@ show the settings for a standalone `noca-agent` deployment.
 All seven examples enable a stricter schema for new plan steps. They also let
 NOCA decode JSON strings in tool fields that require arrays or objects.
 
+[Qwen3.5 35B A3B](qwen3.5-35b-a3b.toml) uses a 0–1000 grid for screenshot
+targets and zoom. It keeps the standard planner and action schemas initially.
+
 [Qwen3.6 27B](qwen3.6-27b.toml) uses the same 0–1000 screenshot grid as
 Qwen3.6 35B A3B and keeps the standard planner and action schemas initially.
 Both releases get guidance to verify a desktop change without repeating it.
+
+[Inkling 2 Mini](inkling-2-mini.toml) requires a description and profile
+for each new plan step. Its desktop tools and pixel coordinates stay unchanged.
 
 [DeepSeek V4.1 Flash 1017](deepseek-v4.1-flash-1017.toml) illustrates the
 family defaults. It enables JSON argument repair and keeps the original planner

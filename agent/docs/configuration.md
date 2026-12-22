@@ -166,15 +166,16 @@ after the last slash, ignoring capitalization. For example, `GLM-5.3-Flash`,
 `zai-org/GLM-5.3-Flash` and `team/models/glm-5.3-flash` get the same defaults.
 The agent keeps the routing alias and makes no discovery request. A custom
 alias such as `team/assistant` needs a recognizable upstream profile for
-automatic matching. GPT, Opus, Gemini and Qwen3.8 keep their existing defaults.
+automatic matching. GPT, Opus, Sonnet, Gemini and Qwen3.8 keep their existing defaults.
 
 For recognized variants of Nemotron 3.5 Super VL, Gemma 4 31B IT, Qwen3.6 35B
 A3B, Qwen4 35B A3B, GLM 5.3 Flash, Kimi K3.1 Pro and
 DeepSeek V4.1 Flash 1214, the planner advertises required step fields and
-available skills.
+available skills. Inkling 2 Mini uses the same planner schema and keeps its
+existing desktop tools and coordinate units.
 
-- Nemotron 3.5 Super VL, Gemma 4 31B IT, Qwen3.6 35B A3B and Qwen3.6 27B
-  use a 0–1000 grid for screenshot targets and zoom.
+- Nemotron 3.5 Super VL, Gemma 4 31B IT, Qwen3.5 35B A3B, Qwen3.6 35B A3B
+  and Qwen3.6 27B use a 0–1000 grid for screenshot targets and zoom.
   The agent converts targets with the referenced screenshot's dimensions.
   Desktop coordinates and accessibility references retain their original units.
 - For Qwen3.6 35B A3B and 27B, the planner is asked to keep simple desktop

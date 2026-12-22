@@ -73,7 +73,8 @@ def compatibility(model: ModelSettings | None) -> ModelCompatibility:
     nemotron = name in _NEMOTRON
     flat_qwen = name in _QWEN_FLAT
     qwen36 = name in _QWEN36
-    known = nemotron or flat_qwen or name in _GEMMA or name in _PATTERN_LIMITED
+    known = (nemotron or flat_qwen or name in _GEMMA or name in _PATTERN_LIMITED
+             or name == "inkling-2-mini")
     force = model.force_tool_calls
     # The Hub decoder can run to the token cap on forced Chat tool calls.
     # A managed alias hides the hostname. Match only the Hub's full model ID
@@ -84,7 +85,7 @@ def compatibility(model: ModelSettings | None) -> ModelCompatibility:
             and (managed_hub or urlsplit(model.base_url).hostname == "inference-api.nvidia.com")):
         force = False
     scale = model.coordinate_scale
-    if scale is None and (nemotron or name in _GEMMA or qwen36):
+    if scale is None and (nemotron or name in _GEMMA or qwen36 or name == "qwen3.5-35b-a3b"):
         scale = 1000
     return ModelCompatibility(
         coordinate_scale=None if scale == "pixels" else scale,
