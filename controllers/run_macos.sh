@@ -23,13 +23,18 @@ if [[ "$ACTION" == start ]]; then
         exit 2
     fi
     export TERMINAL_PORT=8002
-    # All three launchd jobs share one HTTPS health target.
+    # Compare DNS names case-insensitively and match the launchers' whitespace
+    # handling without changing the values passed to launchd.
+    comparison_host() {
+        printf '%s\n' "$1" | awk '{gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print tolower($0)}'
+    }
+    health_target="$(comparison_host "$HEALTH_HOST")"
     for variable in BROWSER_HOST TERMINAL_HOST; do
-        host="${!variable-0.0.0.0}"
-        case "$host/$HEALTH_HOST" in
+        host="$(comparison_host "${!variable-0.0.0.0}")"
+        case "$host/$health_target" in
             0.0.0.0/*|::/localhost|127.0.0.1/localhost|::1/localhost|localhost/127.0.0.1|localhost/'[::1]') continue ;;
         esac
-        if [[ ! "$host" =~ [^[:space:]] || ( "$host" != "$HEALTH_HOST" && "[$host]" != "$HEALTH_HOST" ) ]]; then
+        if [[ -z "$host" || ( "$host" != "$health_target" && "[$host]" != "$health_target" ) ]]; then
             echo "$variable must be reachable at NOCA_SERVICE_HEALTH_HOST ($HEALTH_HOST). Run individual controllers for separate hosts." >&2
             exit 2
         fi

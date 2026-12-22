@@ -80,6 +80,8 @@ class BundleListenerTests(unittest.TestCase):
             for host, health, accepted in (
                 ("0.0.0.0", "localhost", True), ("127.0.0.1", "localhost", True),
                 ("::1", "localhost", True), ("192.0.2.5", "192.0.2.5", True),
+                (" LOCALHOST ", "127.0.0.1", True), ("127.0.0.1", "LOCALHOST", True),
+                ("NOCA.example", "noca.example", True),
                 ("192.0.2.5", "localhost", False), ("::1", "127.0.0.1", False),
             ):
                 with self.subTest(variable=variable, host=host, health=health):
