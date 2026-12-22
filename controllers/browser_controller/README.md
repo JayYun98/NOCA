@@ -25,7 +25,9 @@ Before the last command, export certificate, key, and token-file paths using
 [standalone credentials and TLS](../docs/deployment.md#standalone-credentials-and-tls).
 On Windows use `py -3.12`, `.\.venv\Scripts\Activate.ps1`, and PowerShell's
 `$env:PYTHONPATH = (Get-Location).Path`; the Python launch command is the same.
-The service binds `0.0.0.0:8001`; the launcher fixes this port.
+The source and packaged launchers default to `0.0.0.0:8001`. Set
+`BROWSER_HOST=127.0.0.1` for local access only. Use `BROWSER_PORT` to change
+the HTTPS port when launching the controller directly.
 
 Use an installed Chrome/Chromium executable or set `BROWSER_CDP_URL` to an existing
 CDP endpoint instead. `BROWSER_HEADLESS=true` enables headless browser launch.

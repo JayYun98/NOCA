@@ -38,10 +38,9 @@ The source runner initializes logging, reads configuration, and starts the Uvico
 `TERMINAL_USE_RELOAD=false` disables it. Hidden-console mode disables reload.
 On Windows this entrypoint selects the Proactor event-loop policy.
 
-The packaged launcher initializes multiprocessing support and passes the application directly to Uvicorn. It starts a single server
-process at fixed `0.0.0.0:8002`. `TERMINAL_HOST` and `TERMINAL_PORT` affect the
-source runner; the executable launcher does not consume them. Both entrypoints
-require server certificate/key files and expose HTTPS.
+The packaged launcher initializes multiprocessing support and passes the application directly to a single Uvicorn process.
+Both entrypoints honor `TERMINAL_HOST` and `TERMINAL_PORT`, default to
+`0.0.0.0:8002`, and require a server certificate and key for HTTPS.
 
 Application startup:
 

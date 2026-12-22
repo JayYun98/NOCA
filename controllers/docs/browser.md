@@ -1,6 +1,6 @@
 # Browser controller
 
-The browser controller serves HTTPS on port 8001. FastAPI route modules call `BrowserUseUtil`, which wraps `browser_use.Browser`, browser-use events, and CDP. Browser executable provisioning is separate from the controller package. Browser sessions are in-memory API objects; creating one does not itself prove Chromium is connected and ready.
+The browser controller serves HTTPS on port 8001 by default. FastAPI route modules call `BrowserUseUtil`, which wraps `browser_use.Browser`, browser-use events, and CDP. Browser executable provisioning is separate from the controller package. Browser sessions are in-memory API objects; creating one does not itself prove Chromium is connected and ready.
 
 For source-level request flow, state ownership, concurrency, and failure handling,
 see [Browser architecture and implementation](browser-architecture.md).

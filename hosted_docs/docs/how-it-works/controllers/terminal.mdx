@@ -12,7 +12,7 @@ The terminal controller exposes shell commands and text-file operations over HTT
 - **Transport:** server TLS credentials, bearer-token configuration, and client trust for the target address.
 - **Shell:** Bash on Linux/macOS or PowerShell on Windows. A graphical desktop and browser are unnecessary.
 - **Permissions:** the service account must be able to execute the intended programs and access the selected files/directories.
-- **Listener:** source mode defaults to `0.0.0.0:8002` and honors `TERMINAL_HOST` / `TERMINAL_PORT`; the packaged launcher fixes that address and port.
+- Both the source runner and the packaged launcher default to `0.0.0.0:8002`. Set `TERMINAL_HOST` and `TERMINAL_PORT` to choose a different listener address and port.
 
 All accepted tokens can access the shared shell, directory state, and operation records. Use a dedicated instance/account when separate execution state is required. [Controller configuration](/docs/how-it-works/controllers/configuration) lists startup directory, encoding, and cleanup settings; direct entrypoints do not automatically load environment files.
 

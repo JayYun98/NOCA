@@ -12,7 +12,7 @@ explains the implementation and the files involved in changing it.
 | File | Responsibility and useful entry points |
 | --- | --- |
 | [run_server.py](../terminal_controller/run_server.py) | Source Uvicorn startup; configured host/port, reload, console behavior, TLS. |
-| [launcher.py](../terminal_controller/launcher.py) | Packaged startup, multiprocessing initialization, executable import paths, fixed listener. |
+| [launcher.py](../terminal_controller/launcher.py) | Packaged startup, multiprocessing initialization, executable import paths, HTTPS listener. |
 | [main.py](../terminal_controller/main.py) | FastAPI application, bearer middleware, routers, health/configuration endpoints. |
 | [core/config.py](../terminal_controller/core/config.py) | TOML loading and environment overrides. |
 | [core/lifespan.py](../terminal_controller/core/lifespan.py) | Singleton construction, directory/encoding configuration, periodic record cleanup. |
@@ -33,8 +33,8 @@ On Windows this entrypoint selects the Proactor event-loop policy.
 
 `launcher.py` calls `multiprocessing.freeze_support()`, prepares bundle imports,
 and passes the application object directly to Uvicorn. It starts a single server
-process at fixed `0.0.0.0:8002`. `TERMINAL_HOST` and `TERMINAL_PORT` affect the
-source runner; the executable launcher does not consume them. Both entrypoints
+process. Both entrypoints honor `TERMINAL_HOST` and `TERMINAL_PORT`, default
+to `0.0.0.0:8002` with the shipped configuration, and
 require certificate/key files through [service_transport.py](../service_transport.py).
 
 The lifespan constructs `TerminalService`, whose constructor immediately creates

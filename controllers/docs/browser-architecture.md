@@ -13,7 +13,7 @@ traces the implementation and links the source files that define its behavior.
 
 | File | Responsibility |
 | --- | --- |
-| [launcher.py](../browser_controller/launcher.py) | Source/executable startup, browser-profile defaults, Windows runtime setup, fixed HTTPS listener. |
+| [launcher.py](../browser_controller/launcher.py) | Source/executable startup, browser-profile defaults, Windows runtime setup, HTTPS listener. |
 | [main.py](../browser_controller/main.py) | FastAPI application, middleware, router registration, health/debug endpoints. |
 | [core/config.py](../browser_controller/core/config.py) | Process-cached TOML configuration and environment overrides. |
 | [config/config.toml](../browser_controller/config/config.toml) | Shipped browser and session-capacity settings. |
@@ -38,8 +38,8 @@ service file; it supports arbitrary output values and an error status code.
 policy when needed, prepares source/PyInstaller imports, and sets browser-root
 and profile environment defaults. It imports `main.app`, loads mandatory TLS
 arguments through [service_transport.py](../service_transport.py), and starts
-one Uvicorn process at `0.0.0.0:8001`. It does not construct a browser connection
-at startup. There is no configurable worker pool or listener port in this launcher.
+one Uvicorn process. `BROWSER_HOST` and `BROWSER_PORT` set its HTTPS listener,
+which defaults to `0.0.0.0:8001`. Startup does not open a browser connection.
 
 `main.py` registers the five route groups above and installs
 [http_auth/middleware.py](../http_auth/middleware.py). Middleware reads nonempty

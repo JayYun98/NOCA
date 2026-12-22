@@ -1,6 +1,6 @@
 # Terminal controller
 
-The terminal controller serves HTTPS on port 8002. A single `TerminalService` owns a persistent shell, command lock, output-reader thread, and in-memory operation records. It runs commands with the target service account's OS permissions. It is not a per-request shell sandbox.
+The terminal controller serves HTTPS on port 8002 by default. A single `TerminalService` owns a persistent shell, command lock, output-reader thread, and in-memory operation records. It runs commands with the target service account's OS permissions. It is not a per-request shell sandbox.
 
 For source-level request flow, state ownership, concurrency, and failure handling,
 see [Terminal architecture and implementation](terminal-architecture.md).

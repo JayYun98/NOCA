@@ -95,6 +95,7 @@ The browser loader locates TOML for source or executable mode and applies suppor
 | Setting | Behavior |
 | --- | --- |
 | `[app].max_sessions`, `MAX_SESSIONS` | Ordered registry capacity; default 5, oldest session cleaned at capacity |
+| `BROWSER_HOST`, `BROWSER_PORT` | Controller listener address and port, defaulting to `0.0.0.0` and `8001`. Valid ports range from 1 to 65535. |
 | `BROWSER_HEADLESS` | Overrides browser headless setting |
 | `BROWSER_DISABLE_SECURITY` | Overrides browser security setting; shipped TOML sets true |
 | `BROWSER_BYPASS_CSP` | Overrides CSP bypass; shipped TOML sets true |
@@ -109,7 +110,7 @@ The browser loader locates TOML for source or executable mode and applies suppor
 | `BROWSER_USE_HIDE_CONSOLE` | Windows console visibility |
 
 - Boolean environment overrides use the string `true`.
-- The launcher fixes the controller listener at port 8001.
+- Changing the listener leaves the browser's debugging endpoint unchanged.
 - TOML `extra_chromium_args` and session-specific `browser_args` affect launch; they do not reconfigure an already running shared browser.
 - The effective profile starts with `keep_alive=false`. Linux shared-CDP cleanup nevertheless leaves the externally managed Chromium process running.
 
@@ -119,7 +120,7 @@ The source TOML is `terminal_controller/config/config.toml`. Supported environme
 
 | Setting | Effective behavior |
 | --- | --- |
-| `TERMINAL_HOST`, `TERMINAL_PORT` | Source runner listener; defaults `0.0.0.0`, 8002. Packaged launcher fixes `0.0.0.0:8002`. |
+| `TERMINAL_HOST`, `TERMINAL_PORT` | Source runner and packaged listener address and port, defaulting to `0.0.0.0` and `8002`. The packaged launcher accepts ports from 1 to 65535. |
 | `TERMINAL_LOG_LEVEL` | Source runner Uvicorn logging level from app configuration; packaged launcher uses `info` |
 | `TERMINAL_WORKING_DIRECTORY` | Initial tracked directory, applied during lifespan |
 | `TERMINAL_ENCODING` | Default service file encoding; request encoding can override |

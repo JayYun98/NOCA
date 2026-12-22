@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from core.runtime import configure_logging, hide_console_window, log_runtime_context
-from service_transport import uvicorn_tls_kwargs
+from service_transport import listener_port, uvicorn_tls_kwargs
 
 
 LOG_FILE = configure_logging()
@@ -39,18 +39,24 @@ def main():
 
         # Import and run the FastAPI app
         import uvicorn
+        from core.config import config
         from main import app
 
         tls_kwargs = uvicorn_tls_kwargs()
-        scheme = "https" if tls_kwargs else "http"
-        logger.info("Starting Terminal Use service on %s://0.0.0.0:8002...", scheme)
+        # The source configuration silently ignores non-numeric overrides.
+        port = listener_port("TERMINAL_PORT", config.port)
+        logger.info(
+            "Starting Terminal Use service on https://%s:%d...",
+            f"[{config.host}]" if ":" in config.host else config.host,
+            port,
+        )
 
         # Run a single process for packaged executables. Uvicorn worker mode
         # can recursively spawn PyInstaller children.
         uvicorn.run(
             app,
-            host="0.0.0.0",
-            port=8002,
+            host=config.host,
+            port=port,
             log_level="info",
             ws="websockets",
             ws_max_size=1024 * 1024 * 1024,

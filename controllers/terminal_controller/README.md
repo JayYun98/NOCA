@@ -36,8 +36,9 @@ and `$env:TERMINAL_USE_RELOAD = 'false'`. The same Python entrypoint runs PowerS
 `terminal_controller/config/config.toml` supplies app/terminal settings. Process
 environment overrides include `TERMINAL_HOST`, `TERMINAL_PORT`,
 `TERMINAL_WORKING_DIRECTORY`, `TERMINAL_ENCODING`, and `TERMINAL_LOG_LEVEL`.
-The source runner defaults to `0.0.0.0:8002`; for localhost-only source operation use
-`TERMINAL_HOST=127.0.0.1`. The packaged launcher fixes `0.0.0.0:8002`.
+The source runner and packaged launcher default to `0.0.0.0:8002`. Set
+`TERMINAL_HOST=127.0.0.1` for local access only. Use `TERMINAL_PORT` to change
+the HTTPS port when launching the controller directly.
 Direct launches do not load `.env` automatically.
 
 Set an explicit positive `timeout` in command requests. The HTTP default is
