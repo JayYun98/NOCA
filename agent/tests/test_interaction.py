@@ -3,15 +3,18 @@
 
 import base64
 from copy import deepcopy
+import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
 import httpx2
+from PIL import Image
 from pydantic import TypeAdapter
-from pydantic_ai import ModelRetry
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai import BinaryContent, ModelRetry
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from noca_agent.clients import ServiceClients, ServiceError
 from noca_agent.config import load_settings, ServiceSettings
@@ -19,7 +22,7 @@ from noca_agent.interaction_models import Action
 from test_config import VALID
 import test_executor as fixtures
 
-from interaction_fixtures import PNG, image_payload, screenshot
+from interaction_fixtures import PNG, action_result, image_payload, screenshot
 
 
 class InteractionTests(unittest.IsolatedAsyncioTestCase):
@@ -89,6 +92,74 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(evidence["dispatched"])
             self.assertEqual(evidence["execution"]["status"], "failed")
             self.assertIn("observation_error", evidence["successor"]["visual"])
+
+    async def run_action_with_successors(self, last, final):
+        self.response = action_result()
+        data = self.response["data"]
+        if last is not None:
+            data["results"][-1]["successor"] = last
+        data["final_successor"] = final
+        images, returns = [], []
+
+        def model(messages, info):
+            if not any(isinstance(m, ModelResponse) for m in messages):
+                click = {"action": "click", "target": {"point": {"space": "capture_px", "x": 0, "y": 0}}}
+                return ModelResponse(parts=[ToolCallPart("computer_action", {
+                    "state_id": "state_test", "actions": [click],
+                }, "click")])
+            for part in messages[-1].parts:
+                if isinstance(part, ToolReturnPart):
+                    returns.append(part.content)
+                elif isinstance(getattr(part, "content", None), list):
+                    images.extend(i.data for i in part.content if isinstance(i, BinaryContent))
+            return self.finish(messages)
+
+        result = await self.run_step(model, profile="computer_use")
+        self.assertEqual(result.status, "completed", result.error)
+        observation, = result.observations
+        return observation, returns[0], images
+
+    async def test_action_successor_is_attached_once_and_keeps_both_references(self):
+        for disposition in ("inline", "artifact"):
+            with self.subTest(disposition=disposition):
+                successor = {"state_id": "state_after", "visual": {"image": image_payload(disposition)}}
+                obs, content, images = await self.run_action_with_successors(successor, deepcopy(successor))
+                self.assertEqual(images, [self.artifact])
+                self.assertNotIn("image_count", content)
+                path, = obs.artifacts
+                self.assertEqual(Path(path).read_bytes(), self.artifact)
+                self.assertEqual(obs.artifact_media_types, {path: "image/png"})
+                data = obs.result["data"]
+                self.assertEqual(data["results"][-1]["successor"]["visual"]["screenshot"], path)
+                self.assertEqual(data["final_successor"]["visual"]["screenshot"], path)
+
+    async def test_action_keeps_distinct_or_unidentified_screenshots_in_order(self):
+        buffer = BytesIO()
+        Image.new("RGB", (1, 1), "red").save(buffer, format="PNG")
+        red = buffer.getvalue()
+        other = dict(image_payload(), decoded_bytes=len(red), sha256=hashlib.sha256(red).hexdigest(),
+                     base64=base64.b64encode(red).decode())
+        first = {"state_id": "state_after", "visual": {"image": image_payload()}}
+        for state, payload, expected in (
+            ("state_other", image_payload(), self.artifact),
+            ("state_after", other, red),
+            (None, image_payload(), self.artifact),
+        ):
+            with self.subTest(state=state):
+                final = {"visual": {"image": payload}}
+                if state:
+                    final["state_id"] = state
+                obs, content, images = await self.run_action_with_successors(first, final)
+                self.assertEqual(images, [self.artifact, expected])
+                self.assertEqual(content["image_count"], 2)
+                self.assertEqual(len(set(obs.artifacts)), 2)
+                self.assertEqual([Path(p).read_bytes() for p in obs.artifacts], images)
+
+    async def test_action_keeps_screenshot_present_only_on_final_successor(self):
+        final = {"state_id": "state_after", "visual": {"image": image_payload()}}
+        obs, _, images = await self.run_action_with_successors(None, final)
+        self.assertEqual(images, [self.artifact])
+        self.assertEqual(obs.artifacts, [obs.result["data"]["final_successor"]["visual"]["screenshot"]])
 
     async def test_action_tool_uses_observed_state_and_typed_payload(self):
         calls = 0

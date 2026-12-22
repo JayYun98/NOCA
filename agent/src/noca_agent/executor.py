@@ -564,8 +564,11 @@ class _RunHooks(AuditHooks):
         artifact_paths = []
         artifact_media_types = {}
         images = []
+        # The last action and final_successor can reference the same capture.
+        # Keep both references, but attach the image once per observation.
+        successor_paths: dict[tuple[str, str], str] = {}
 
-        def extract(value):
+        def extract(value, visual_state_id=None):
             if isinstance(value, BinaryContent):
                 self.artifacts.mkdir(parents=True, exist_ok=True)
                 extension = mimetypes.guess_extension(value.media_type) or ".bin"
@@ -579,6 +582,9 @@ class _RunHooks(AuditHooks):
                 cleaned = {}
                 for key, item in value.items():
                     if key == "screenshot" and isinstance(item, str) and item:
+                        if visual_state_id and (visual_state_id, item) in successor_paths:
+                            cleaned[key] = successor_paths[visual_state_id, item]
+                            continue
                         raw = screenshot_bytes(item)
                         self.artifacts.mkdir(parents=True, exist_ok=True)
                         path = self.artifacts / f"{observation_id}-{len(images)}.png"
@@ -587,6 +593,11 @@ class _RunHooks(AuditHooks):
                         artifact_paths.append(str(path))
                         artifact_media_types[str(path)] = "image/png"
                         cleaned[key] = str(path)
+                        if visual_state_id:
+                            successor_paths[visual_state_id, item] = str(path)
+                    elif key == "visual" and call.tool_name == "computer_action":
+                        state_id = value.get("state_id")
+                        cleaned[key] = extract(item, state_id if isinstance(state_id, str) else None)
                     else:
                         cleaned[key] = extract(item)
                 return cleaned
