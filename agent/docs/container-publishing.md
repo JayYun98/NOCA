@@ -55,6 +55,10 @@ matching source package's `debian/copyright` are byte-identical to the
 retained text for revision `1.20.1-6ubuntu2.12`. The four packages share
 one [verified copyright file](../third_party/licenses/ubuntu-sources/LicenseRef-Ubuntu-krb5-1.20.1-6ubuntu2.13.txt).
 
+The agent locks `dnspython` to `2.9.2`. Its wheel and source archive contain
+the same ISC license text as the [retained 2.9.1 license](../../third_party/licenses/python/dnspython@2.9.1/licenses/LICENSE).
+The source plan records the 2.9.2 archive URL and SHA-256 digest from `uv.lock`.
+
 All image stages refresh APT indexes through `scripts/apt-update.sh`, using
 hash-addressed indexes and up to three complete refresh attempts, with 5s and
 10s delays. Each refresh also enables APT download retries. An incomplete
