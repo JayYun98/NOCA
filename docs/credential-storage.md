@@ -29,6 +29,18 @@ For an explicitly managed headless account, select `--backend systemd`. Root use
 
 The default metadata root is `~/.noca`. `--root` and `NOCA_CREDENTIAL_ROOT` select an absolute root. The trusted Python host adapter uses the same root and an installed `noca` command, or the absolute `NOCA_CREDENTIAL_COMMAND` override. Do not expose the host vault or command to a sandbox.
 
+### Fedora 44 over SSH
+
+Upgrade systemd and TPM libraries, then select the `systemd` credential backend:
+
+```sh
+sudo dnf upgrade --refresh 'systemd*' 'tpm2-tss*'
+noca credentials configure --backend systemd
+noca credentials doctor
+```
+
+Run the NOCA commands without `sudo`.
+
 ## Saved sources
 
 - VM SSH passwords, desktop passwords, and service tokens share a referenced bundle per stable VM ID. Listing needs no unlocked backend; operations resolve only the selected VM. Renaming preserves its ID.
