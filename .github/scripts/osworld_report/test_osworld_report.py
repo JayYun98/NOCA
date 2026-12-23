@@ -75,6 +75,14 @@ def make_run(base: Path, name: str = "weekly-2.1-full-astra-20261121T001456Z-7f1
 
 
 class RunDataTests(unittest.TestCase):
+    def test_first_update_crosses_midnight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_run(Path(tmp), name="weekly-2.1-full-astra-20261222T235959Z-700c2ad")
+            (root / "updates.log").write_text("00:00:01 STARTED 3 tasks\n00:10:00 ALL DONE\n")
+            run = load_run(root, "2.1")
+            self.assertEqual((run.end - run.start).total_seconds(), 601)
+            self.assertTrue(run.finished)
+
     def test_model_family_version(self):
         self.assertEqual(model_family_version("aws/anthropic/bedrock-claude-opus-5-5"), ("opus", "5.5"))
         self.assertEqual(model_family_version("openai/openai/gpt-6.2-astra"), ("astra", "6.2"))
