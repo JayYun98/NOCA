@@ -4,6 +4,7 @@
 package router
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -515,6 +516,47 @@ func TestProxy_StreamingUpstreamError(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "rate limited") {
 		t.Errorf("error body should pass through, got: %s", body)
+	}
+}
+
+func TestProxy_ResponseBodyLimit(t *testing.T) {
+	t.Setenv("TEST_LIMIT_KEY", "test-key")
+	cfg := emptyConfig()
+	cfg.Providers["p"] = Provider{Type: "openai", BaseURL: "https://test.invalid", APIKeyEnv: "TEST_LIMIT_KEY"}
+	cfg.Routes["chat"] = Route{Provider: "p", Model: "m"}
+	cfg.Routes["parser"] = Route{Provider: "p", Model: "m", Capability: CapabilityParser}
+	proxy := newTestProxy(cfg)
+
+	for _, size := range []int{maxResponseBody, maxResponseBody + 1} {
+		body := bytes.Repeat([]byte{'x'}, size)
+		copy(body, `{"text":"private detail`)
+		copy(body[size-2:], `"}`)
+		proxy.client.Transport = nvidiaTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
+		})
+		for _, alias := range []string{"chat", "parser"} {
+			t.Run(fmt.Sprintf("%s/%d", alias, size), func(t *testing.T) {
+				w := postJSON(proxy, "/v1/completions", `{"model":"`+alias+`","image":"image"}`)
+				assertResponseBodyLimit(t, w, body)
+			})
+		}
+	}
+}
+
+func assertResponseBodyLimit(t *testing.T, w *httptest.ResponseRecorder, body []byte) {
+	t.Helper()
+	if len(body) == maxResponseBody {
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), body) {
+			t.Fatalf("got status %d, %d bytes; want complete response", w.Code, w.Body.Len())
+		}
+		return
+	}
+	if w.Code != http.StatusBadGateway || bytes.Contains(w.Body.Bytes(), []byte("private detail")) {
+		t.Fatalf("got status %d, %d bytes; want sanitized 502", w.Code, w.Body.Len())
+	}
+	failure, ok := decodeBody(t, w)["error"].(map[string]any)
+	if !ok || failure["code"] != "upstream_error" {
+		t.Error("expected upstream_error")
 	}
 }
 
