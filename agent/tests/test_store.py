@@ -730,6 +730,24 @@ print("parent retained ownership")
             self.assertEqual(self.store.read_task("t"), before)
             self.assertEqual(self.store.events("t"), events)
 
+    def test_external_history_is_compatible_with_inline_and_legacy_files(self):
+        result = self.result()
+        result.history.append(ModelRequest(parts=[UserPromptPart("résumé 한글")]))
+        result.observations.append(Observation("inspect", "inspect_image", "i", {"history": "[]"}))
+        legacy = encode_result(result)
+        inline = json.loads(legacy)
+        value = encode_result(result, history_dir=self.root / "history")
+        ref = Path(json.loads(value)["history"]["path"])
+        self.assertEqual(json.loads(ref.read_text(encoding="utf-8")), inline["history"])
+        self.assertEqual(decode_result(value).history, decode_result(legacy).history)
+        ref.write_text(json.dumps(inline["history"]), encoding="utf-8")
+        self.assertEqual(decode_result(value).history, decode_result(legacy).history)
+        self.assertEqual(decode_result(value).observations[-1].result["history"], "[]")
+        ref.write_text("{", encoding="utf-8")
+        self.assertEqual(decode_result(value, load_history=False).history, [])
+        with self.assertRaises(ValueError):
+            decode_result(value)
+
     def test_non_string_answers_are_rejected_without_writes(self):
         with self.store.runner("t") as token:
             self.store.request_input("t", token, "q", {"question": "Which release?"})

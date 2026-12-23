@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import os
 from pathlib import Path
@@ -43,9 +43,9 @@ class StoreError(Exception):
 
 
 def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -> str:
-    data = asdict(result)
+    data = asdict(replace(result, history=[]))
     data["usage"] = _usage_adapter.dump_python(result.usage, mode="json")
-    data["history"] = json.loads(ModelMessagesTypeAdapter.dump_json(result.history))
+    history = ModelMessagesTypeAdapter.dump_json(result.history)
     data["output"] = result.output.model_dump(mode="json") if result.output else None
     if history_dir is not None:
 
@@ -58,7 +58,7 @@ def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -
                 raise StoreError("artifact_write_failed") from None
             return {"path": str(path)}
 
-        data["history"] = save_history(json.dumps(data["history"]))
+        data["history"] = save_history(history.decode("utf-8"))
         for observation in data["observations"]:
             value = observation["result"]
             if (
@@ -67,6 +67,8 @@ def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -
                 and isinstance(value.get("history"), str)
             ):
                 value["history"] = save_history(value["history"])
+    else:
+        data["history"] = json.loads(history)
     return json.dumps(data)
 
 
@@ -80,7 +82,9 @@ def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
             raise StoreError("missing_history_artifact") from None
 
     if isinstance(data["history"], dict):
-        data["history"] = json.loads(read_history(data["history"])) if load_history else []
+        data["history"] = ModelMessagesTypeAdapter.validate_json(read_history(data["history"])) if load_history else []
+    else:
+        data["history"] = ModelMessagesTypeAdapter.validate_json(json.dumps(data["history"]))
     for observation in data["observations"]:
         result = observation["result"]
         if (
@@ -90,7 +94,6 @@ def decode_result(value: str, *, load_history: bool = True) -> ExecutionResult:
             and isinstance(result.get("history"), dict)
         ):
             result["history"] = read_history(result["history"])
-    data["history"] = ModelMessagesTypeAdapter.validate_json(json.dumps(data["history"]))
     data["observations"] = [Observation(**item) for item in data["observations"]]
     data["usage"] = _usage_adapter.validate_python(data["usage"])
     if data["output"] is not None:
