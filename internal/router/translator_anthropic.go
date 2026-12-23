@@ -618,12 +618,22 @@ func translateAnthropicStream(reader io.Reader, writer *io.PipeWriter) {
 	state := anthropicStreamState{writer: writer, msgID: "msg_stream"}
 	for scanner.Scan() {
 		state.processLine(scanner.Text())
+		if state.currentEvent == "error" {
+			writeSSE(writer, map[string]any{
+				"error": map[string]any{
+					"type":    "router_error",
+					"code":    "upstream_error",
+					"message": "upstream stream failed",
+				},
+			})
+			return
+		}
 	}
 }
 
 func (s *anthropicStreamState) processLine(line string) {
-	if eventName, ok := strings.CutPrefix(line, "event: "); ok {
-		s.currentEvent = eventName
+	if eventName, ok := strings.CutPrefix(line, "event:"); ok {
+		s.currentEvent = strings.TrimSpace(eventName)
 		return
 	}
 	rawData, ok := strings.CutPrefix(line, "data: ")
