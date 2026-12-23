@@ -470,6 +470,34 @@ func TestProxy_XNOCAModelHeader_FallbackToBody(t *testing.T) {
 	}
 }
 
+func TestProxy_AnthropicStreamError(t *testing.T) {
+	prefix, _, _ := strings.Cut(anthropicTextResponseSSE(), "event: content_block_stop")
+	input := prefix + `event: error
+data: {"type":"error","error":{"type":"overloaded_error","message":"private detail"}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`
+	w := httptest.NewRecorder()
+	streamInferenceResponse(w, &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(input)),
+	}, &AnthropicTranslator{})
+
+	output := w.Body.String()
+	if !strings.Contains(output, "Hello") || strings.Contains(output, "[DONE]") ||
+		strings.Contains(output, "private detail") || strings.Contains(output, "overloaded_error") {
+		t.Fatalf("unexpected interrupted stream: %s", output)
+	}
+	chunks := parseTranslatedChunks(t, output)
+	failure, ok := chunks[len(chunks)-1]["error"].(map[string]any)
+	message, _ := failure["message"].(string)
+	if !ok || failure["code"] != "upstream_error" || message == "" {
+		t.Fatalf("expected a terminal upstream error: %s", output)
+	}
+}
+
 func TestProxy_StreamingUpstreamError(t *testing.T) {
 	// When stream:true is requested but the upstream returns a non-2xx error,
 	// the proxy should NOT use SSE framing. It should pass through the JSON
