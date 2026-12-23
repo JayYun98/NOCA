@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
@@ -193,6 +194,28 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             await self.send()
         self.assertEqual(caught.exception.code, "service_transport_error")
         self.assertEqual(self.store.status("s1", limit=5)["requests"][-1]["error"], "service_transport_error")
+
+    async def test_cancelled_calls_are_logged_as_interrupted(self):
+        self.store.start("s1", force=False)
+
+        async def block(request):
+            started.set()
+            await asyncio.Event().wait()
+
+        self.transport = httpx2.MockTransport(block)
+        for call in (lambda: lite.view(self.settings, self.store, transport=self.transport), self.send):
+            started = asyncio.Event()
+            task = asyncio.create_task(call())
+            await asyncio.wait_for(started.wait(), timeout=5)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        status = self.store.status("s1", limit=10)
+        self.assertEqual((status["request_count"], status["error_count"]), (2, 2))
+        for row in status["requests"]:
+            self.assertEqual(row["error"], "interrupted")
+            self.assertIsNone(row["status_code"])
+            self.assertIsNone(row["artifact"])
 
     async def test_view_saves_screenshot_and_returns_state(self):
         self.store.start("s1", force=False)

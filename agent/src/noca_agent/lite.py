@@ -11,6 +11,7 @@ Requests are limited to the routes the target services publish.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -349,6 +350,9 @@ async def request(settings, store: LiteStore, *, service: str, method: str, path
                         raise LiteError("response_too_large")
                 headers = {k: v for k, v in response.headers.items() if k.lower() != "set-cookie"}
                 payload = _response_body(response, bytes(raw))
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        error = "interrupted"
+        raise
     except LiteError as exc:
         error = exc.code
         raise
@@ -401,6 +405,9 @@ async def view(settings, store: LiteStore, *, transport: httpx2.AsyncBaseTranspo
         path = folder / f"{seq}.png"
         path.write_bytes(image)
         artifact = str(path)
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        error = "interrupted"
+        raise
     except LiteError as exc:
         error = exc.code
         raise
@@ -418,7 +425,7 @@ async def view(settings, store: LiteStore, *, transport: httpx2.AsyncBaseTranspo
         raise LiteError(error) from None
     finally:
         store.finish_request(seq, duration_ms=round((time.monotonic() - started) * 1000),
-                             status_code=200 if error is None else None, error=error, artifact=artifact)
+                             status_code=200 if artifact is not None else None, error=error, artifact=artifact)
     state = result.get("data", {}).get("state", {})
     header = state.get("header", {}) if isinstance(state, dict) else {}
     width, height = (int.from_bytes(image[16:20], "big"), int.from_bytes(image[20:24], "big"))
