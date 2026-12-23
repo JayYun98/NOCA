@@ -845,6 +845,39 @@ class RequestSizeCompactionTests(unittest.IsolatedAsyncioTestCase):
         self.compactor = ExecutorCompaction(10**6, Path(self.temp.name), summary,
                                             lambda name, **kw: self.events.append((name, kw)))
 
+    async def test_screenshots_leave_room_in_managed_router_requests(self):
+        prefixes = []
+        async def summary(prefix):
+            prefixes.append(prefix)
+            return 'Opened the video.'
+
+        self.compactor.summarize = summary
+        messages = screenshot_history(12, 1_648_208)
+        smaller = messages[:-2]
+        self.assertIs(await self.compactor.process(None, smaller), smaller)
+        result = await self.compactor.process(None, messages)
+        self.assertEqual(len(prefixes), 1)
+        self.assertEqual(result[-2:], messages[-2:])
+        for request in (smaller, prefixes[0], result):
+            encoded = sum(4 * ((len(item.data) + 2) // 3)
+                          for message in request for part in message.parts
+                          if isinstance(part, UserPromptPart) and isinstance(part.content, list)
+                          for item in part.content if isinstance(item, BinaryContent))
+            self.assertLessEqual(encoded, 24 << 20)
+
+    async def test_oversize_summary_prefix_prunes_without_a_model_request(self):
+        async def summary(prefix):
+            self.fail('Summary request would exceed the media budget')
+
+        self.compactor.max_image_bytes = 1000
+        self.compactor.summarize = summary
+        messages = screenshot_history(6, 250)
+        result = await self.compactor.process(None, messages)
+        self.assertEqual(result[-2:], messages[-2:])
+        self.assertEqual(image_bytes(result), 250)
+        self.assertIn('context_images_pruned', dict(self.events))
+        self.assertFalse(list(Path(self.temp.name).glob('context-*.json')))
+
     async def test_large_screenshots_trigger_compaction_below_the_token_threshold(self):
         messages = screenshot_history(17, 1_500_000)
         self.assertGreater(image_bytes(messages), MAX_IMAGE_BYTES)

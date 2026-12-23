@@ -17,10 +17,9 @@ from pydantic_ai.messages import (
 
 
 SUMMARY_PREFIX = 'Historical summary of the older prefix only'
-# Providers cap request size (Anthropic: 32 MB encoded). Screenshots of video or
-# photos are about 1.5 MB each, so ~17 of them exceed it while far below any token
-# threshold. Compact on attached media bytes too, leaving room for base64 and text.
-MAX_IMAGE_BYTES = 20_000_000
+# The managed router caps the entire JSON body at 25 MiB (internal/router/proxy.go).
+# Budget 24 MiB for base64, leaving about 1 MiB for text, tools and framing.
+MAX_IMAGE_BYTES = (24 << 20) * 3 // 4
 _ARCHIVE_NAME = re.compile(r'context-[0-9a-f]{32}\.json')
 _ARCHIVE_REFERENCE = re.compile(r'Original trace: (context-[0-9a-f]{32}\.json) \(')
 _ARCHIVE_MANIFEST = re.compile(r'Archive manifest, oldest first: \[([^\]]*)\]')
@@ -317,7 +316,7 @@ class ExecutorCompaction:
         cut = next((cut for cut in cuts
                     if estimated_tokens([first, *messages[cut:]], use_usage=False) < target * .8
                     and image_bytes([first, *messages[cut:]]) < media_target), None)
-        if cut is None:
+        if cut is None or image_bytes(messages[:cut]) > self.max_image_bytes:
             return (media > self.max_image_bytes and self.prune_images(messages, before, media)
                     ) or skip('context_compaction_insufficient')
         archive = self.artifacts / f'context-{uuid4().hex}.json'

@@ -22,8 +22,9 @@ task → normal turns accumulate → history reaches the threshold
 ```
 
 - History is untouched until the threshold is reached. There is no age-based
-  trimming. Compaction also starts if attached screenshots exceed about 20 MB, to stay
-  under provider request-size limits.
+  trimming. Compaction also starts when attached screenshots exceed 18 MiB before
+  base64 encoding. This leaves about 1 MiB of the managed router's 25 MiB request
+  limit for text, tools and framing. Large non-image content can still exceed it.
 - Summaries only replace complete exchanges (a tool call together with its result).
   If a tool call is still pending, the summary waits.
 - The original task text and latest exchange stay intact.
@@ -130,7 +131,8 @@ refused rather than continuing with missing history.
 - **Screenshot fallback.** If a summary fails or summaries have stopped, the agent
   can replace older screenshots with text placeholders while preserving the latest
   exchange. It can also do this if images exceed the size limit and there is no
-  safe cut. This records `context_images_pruned` and creates no handoff archive.
+  safe cut or the summary request would itself exceed the image budget. This
+  records `context_images_pruned` and creates no handoff archive.
 - **Archive write failure.** Compaction stops for the rest of the step and the
   executor continues with its existing history.
 - **Cancellation and request limits** still apply as usual.
