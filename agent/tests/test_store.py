@@ -717,6 +717,44 @@ print("parent retained ownership")
         with self.assertRaisesRegex(StoreError, "missing_history_artifact"):
             self.store.step_history("t", "s")
 
+    def test_rejected_save_discards_only_its_new_histories(self):
+        result = self.result()
+        result.observations.append(Observation("inspect", "inspect_image", "c", {"history": "[]"}))
+        history = self.store.root / "history"
+        with self.store.runner("t") as token:
+            self.save(token, results=[result])
+            saved = set(history.iterdir())
+            self.assertEqual(len(saved), 2)
+            revision = self.store.read_task("t")["revision"]
+            self.store.reserve_model_request("t", token, 10)
+            with self.assertRaisesRegex(StoreError, "stale_revision"):
+                self.store.save_progress("t", token, expected_revision=revision, status="running",
+                                         results=[result, self.result("next")], reason="conflict")
+            self.assertEqual(set(history.iterdir()), saved)
+            self.save(token, results=[result])
+            self.assertEqual(len(list(history.iterdir())), 4)
+            versions = self.store.step_history("t", "s")
+            self.assertEqual([r.observations[-1].result["history"] for r in versions], ["[]", "[]"])
+
+    def test_lost_commit_acknowledgement_preserves_referenced_histories(self):
+        from unittest.mock import patch
+
+        class LostAck(sqlite3.Connection):
+            def commit(self):
+                super().commit()
+                raise sqlite3.OperationalError("commit outcome unknown")
+
+        connect = sqlite3.connect
+        with self.store.runner("t") as token:
+            revision = self.store.read_task("t")["revision"]
+            with patch.object(sqlite3, "connect", lambda *a, **kw: connect(*a, factory=LostAck, **kw)):
+                with self.assertRaisesRegex(StoreError, "storage_error"):
+                    self.store.save_progress("t", token, expected_revision=revision, status="running",
+                                             results=[self.result()], reason="lost acknowledgement")
+            self.assertEqual(self.store.read_task("t")["missing_artifacts"], [])
+            self.assertEqual(self.store.latest_result("t", "s").history[0].parts[0].content[0].data,
+                             b"\x89PNG\r\n\x1a\n")
+
     def test_history_write_failure_never_commits_progress(self):
         from unittest.mock import patch
 
@@ -724,9 +762,18 @@ print("parent retained ownership")
             before = self.store.read_task("t")
             events = self.store.events("t")
             result = self.result()
-            with patch.object(Path, "write_text", side_effect=OSError("disk full")):
+            original = Path.open
+
+            def fail_second(path, *args, **kwargs):
+                if path.parent == self.store.root / "history" and any(path.parent.iterdir()):
+                    raise OSError("disk full")
+                return original(path, *args, **kwargs)
+
+            result.observations.append(Observation("inspect", "inspect_image", "c", {"history": "[]"}))
+            with patch.object(Path, "open", fail_second):
                 with self.assertRaisesRegex(StoreError, "artifact_write_failed"):
                     self.save(token, results=[result])
+            self.assertFalse(list((self.store.root / "history").iterdir()))
             self.assertEqual(self.store.read_task("t"), before)
             self.assertEqual(self.store.events("t"), events)
 

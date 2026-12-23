@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict
 import json
 import os
@@ -42,7 +42,13 @@ class StoreError(Exception):
         self.code, self.retryable = code, retryable
 
 
-def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -> str:
+def _discard_history(path: Path):
+    with suppress(OSError):
+        path.unlink()
+
+
+def encode_result(result: ExecutionResult, *, history_dir: Path | None = None,
+                  cleanup: ExitStack | None = None) -> str:
     data = asdict(result)
     data["usage"] = _usage_adapter.dump_python(result.usage, mode="json")
     data["history"] = json.loads(ModelMessagesTypeAdapter.dump_json(result.history))
@@ -53,7 +59,10 @@ def encode_result(result: ExecutionResult, *, history_dir: Path | None = None) -
             try:
                 history_dir.mkdir(parents=True, exist_ok=True)
                 path = history_dir / (uuid4().hex + ".json")
-                path.write_text(value, encoding="utf-8")
+                with path.open("x", encoding="utf-8") as file:
+                    if cleanup is not None:
+                        cleanup.callback(_discard_history, path)
+                    file.write(value)
             except OSError:
                 raise StoreError("artifact_write_failed") from None
             return {"path": str(path)}
@@ -332,6 +341,18 @@ class Store:
                 raise StoreError("runner_not_owned")
             self._event(db, task_id, "cleanup", {"error": error})
 
+    @contextmanager
+    def _progress_write(self, results):
+        with ExitStack() as cleanup:
+            encoded = [
+                (r.step_id, encode_result(r, history_dir=self.root / "history", cleanup=cleanup))
+                for r in results
+            ]
+            with self._connection(write=True) as db:
+                yield db, encoded
+                # A commit error can leave the outcome unknown. Keep files once commit starts.
+                cleanup.pop_all()
+
     def save_progress(
         self,
         task_id: str,
@@ -370,10 +391,7 @@ class Store:
         ):
             raise ValueError("Unique step results and nonnegative usage are required")
         charged = model_requests + sum(r.model_requests for r in results) if account_requests else 0
-        encoded = [
-            (r.step_id, encode_result(r, history_dir=self.root / "history")) for r in results
-        ]
-        with self._connection(write=True) as db:
+        with self._progress_write(results) as (db, encoded):
             task = self._owned(db, task_id, token)
             if task["revision"] != expected_revision:
                 raise StoreError("stale_revision", retryable=True)
