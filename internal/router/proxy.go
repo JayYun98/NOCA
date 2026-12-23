@@ -368,10 +368,22 @@ func streamInferenceResponse(w http.ResponseWriter, response *http.Response, tra
 	}
 }
 
-func forwardInferenceResponse(w http.ResponseWriter, response *http.Response, translator Translator) {
-	respBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBody))
+func readUpstreamBody(w http.ResponseWriter, reader io.Reader, failureMessage string) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(reader, maxResponseBody+1))
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "upstream_error", "failed to read upstream response")
+		writeError(w, http.StatusBadGateway, "upstream_error", failureMessage)
+		return nil, false
+	}
+	if len(body) > maxResponseBody {
+		writeError(w, http.StatusBadGateway, "upstream_error", "upstream response exceeds the size limit")
+		return nil, false
+	}
+	return body, true
+}
+
+func forwardInferenceResponse(w http.ResponseWriter, response *http.Response, translator Translator) {
+	respBody, ok := readUpstreamBody(w, response.Body, "failed to read upstream response")
+	if !ok {
 		return
 	}
 
@@ -469,9 +481,8 @@ func (p *Proxy) handleParserPayload(w http.ResponseWriter, r *http.Request, payl
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "upstream_error", "failed to read upstream parser response")
+	respBody, ok := readUpstreamBody(w, resp.Body, "failed to read upstream parser response")
+	if !ok {
 		return
 	}
 	w.Header().Set(contentTypeHeader, resp.Header.Get(contentTypeHeader))
