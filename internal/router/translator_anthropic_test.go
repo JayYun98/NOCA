@@ -245,35 +245,41 @@ func TestAnthropicTranslator_TranslateRequest_StopSequences(t *testing.T) {
 	provider := Provider{Type: "anthropic", APIKeyEnv: "TEST_ANTH_KEY"}
 	route := Route{Provider: "anth", Model: "claude-3-haiku-20240307", Timeout: 60}
 
-	input := map[string]any{
-		"model":      "x",
-		"messages":   []map[string]any{{"role": "user", "content": "hi"}},
-		"max_tokens": 50,
-		"stop":       []string{"END", "STOP"},
-	}
-	inputJSON, _ := json.Marshal(input)
-
-	result, err := translator.TranslateRequest(inputJSON, route, provider, "/v1/chat/completions")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	var body map[string]any
-	if err := json.Unmarshal(result.Body, &body); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	// stop renamed to stop_sequences
-	if _, ok := body["stop"]; ok {
-		t.Error("field 'stop' should be removed and renamed to 'stop_sequences'")
-	}
-	seq, ok := body["stop_sequences"]
-	if !ok {
-		t.Fatal("stop_sequences field missing")
-	}
-	seqSlice := seq.([]any)
-	if len(seqSlice) != 2 {
-		t.Errorf("stop_sequences len = %d, want 2", len(seqSlice))
+	for _, tc := range []struct {
+		name, field, want string
+		invalid           bool
+	}{
+		{"missing", "", "", false},
+		{"null", `,"stop":null`, "", false},
+		{"single", `,"stop":"END"`, `["END"]`, false},
+		{"array", `,"stop":["STOP","END"]`, `["STOP","END"]`, false},
+		{"empty array", `,"stop":[]`, `[]`, false},
+		{"number", `,"stop":42`, "", true},
+		{"mixed array", `,"stop":["END",null]`, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := []byte(`{"model":"alias","max_tokens":64,"messages":[{"role":"user","content":"test"}]` + tc.field + "}")
+			result, err := translator.TranslateRequest(input, route, provider, "/v1/chat/completions")
+			if tc.invalid {
+				if err == nil {
+					t.Fatal("accepted invalid stop")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]json.RawMessage
+			if err := json.Unmarshal(result.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := body["stop"]; ok {
+				t.Error("forwarded stop")
+			}
+			if got := string(body["stop_sequences"]); got != tc.want {
+				t.Errorf("stop_sequences = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
