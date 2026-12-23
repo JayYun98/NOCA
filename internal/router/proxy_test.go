@@ -470,6 +470,40 @@ func TestProxy_XNOCAModelHeader_FallbackToBody(t *testing.T) {
 	}
 }
 
+func TestProxyRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		delay  string
+		stream bool
+	}{
+		{429, "20", true},
+		{503, "90", false},
+		{429, "", false},
+	} {
+		t.Run(fmt.Sprint(tc.status, tc.stream), func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.delay != "" {
+					w.Header().Set("Retry-After", tc.delay)
+				}
+				w.Header().Set("X-Upstream-Only", "private")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"error":"busy"}`)
+			}))
+			defer upstream.Close()
+			cfg := emptyConfig()
+			cfg.Routes["alias"] = Route{Provider: "p", Model: "test"}
+			cfg.Providers["p"] = Provider{Type: "local", BaseURL: upstream.URL}
+			w := postJSON(newTestProxy(cfg), "/v1/chat/completions", fmt.Sprintf(`{"model":"alias","stream":%t}`, tc.stream))
+			if w.Code != tc.status || w.Body.String() != `{"error":"busy"}` || w.Header().Get("X-Upstream-Only") != "" {
+				t.Fatalf("unexpected error response: %d %v %s", w.Code, w.Header(), w.Body.String())
+			}
+			if got := w.Header().Get("Retry-After"); got != tc.delay {
+				t.Errorf("Retry-After = %q, want %q", got, tc.delay)
+			}
+		})
+	}
+}
+
 func TestProxy_StreamingUpstreamError(t *testing.T) {
 	// When stream:true is requested but the upstream returns a non-2xx error,
 	// the proxy should NOT use SSE framing. It should pass through the JSON

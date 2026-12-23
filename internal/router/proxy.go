@@ -376,6 +376,9 @@ func forwardInferenceResponse(w http.ResponseWriter, response *http.Response, tr
 	}
 
 	if response.StatusCode >= 400 {
+		if delay := response.Header.Get("Retry-After"); delay != "" {
+			w.Header().Set("Retry-After", delay)
+		}
 		w.Header().Set(contentTypeHeader, response.Header.Get(contentTypeHeader))
 		w.WriteHeader(response.StatusCode)
 		_, _ = w.Write(respBody)
