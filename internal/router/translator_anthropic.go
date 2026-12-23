@@ -5,6 +5,7 @@ package router
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -452,8 +453,13 @@ func mapStopReason(reason string) string {
 
 func (t *AnthropicTranslator) TranslateResponse(body []byte) ([]byte, error) {
 	var anthropic map[string]any
-	if err := json.Unmarshal(body, &anthropic); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&anthropic); err != nil {
 		return nil, fmt.Errorf("anthropic translator: unmarshal response: %w", err)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("anthropic translator: trailing data after response")
 	}
 
 	textContent, toolCalls := translateAnthropicContent(anthropic["content"])
@@ -549,8 +555,10 @@ func anthropicTokenUsage(value any) (float64, float64) {
 	if !ok {
 		return 0, 0
 	}
-	promptTokens, _ := usage["input_tokens"].(float64)
-	completionTokens, _ := usage["output_tokens"].(float64)
+	input, _ := usage["input_tokens"].(json.Number)
+	output, _ := usage["output_tokens"].(json.Number)
+	promptTokens, _ := input.Float64()
+	completionTokens, _ := output.Float64()
 	return promptTokens, completionTokens
 }
 
