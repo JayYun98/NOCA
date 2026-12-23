@@ -4,6 +4,7 @@
 package router
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ const (
 	maxRecords         = 5000
 	metricBucketWindow = 64 * time.Second
 	providerStatWindow = 60 * time.Second
+	completionWindow   = 60 * time.Second
 )
 
 // RequestRecord is a single proxied inference request as captured by the proxy.
@@ -52,33 +54,64 @@ type ProviderStat struct {
 	ErrPct float64 `json:"err_pct"`
 }
 
+type CompletionStat struct {
+	Count  int     `json:"count"`
+	Errors int     `json:"errors"`
+	ErrPct float64 `json:"err_pct"`
+}
+
+// CompletedRequests counts the last 5,000 recorded requests that finished
+// in (now-60s, now], even if their starts have aged out of Recent.
+type CompletedRequests struct {
+	CompletionStat
+	ByRoute    map[string]CompletionStat `json:"by_route"`
+	ByProvider map[string]CompletionStat `json:"by_provider"`
+}
+
 // TelemetrySnapshot is the aggregated view served by GET /metrics.
 type TelemetrySnapshot struct {
 	Metrics       []MetricSample            `json:"metrics"`
 	Recent        []RecentRequest           `json:"recent"`
 	RouteMetrics  map[string][]MetricSample `json:"route_metrics"`
 	ProviderStats map[string]ProviderStat   `json:"provider_stats"`
+	Completed60s  CompletedRequests         `json:"completed_60s"`
+}
+
+type completion struct {
+	at              time.Time
+	alias, provider string
+	failed          bool
 }
 
 type telemetry struct {
-	mu      sync.Mutex
-	records []RequestRecord
+	mu             sync.Mutex
+	records        []RequestRecord
+	completions    []completion
+	nextCompletion int
 }
 
 func newTelemetry() *telemetry { return &telemetry{} }
 
 func (t *telemetry) record(rec RequestRecord) {
+	done := completion{at: time.Now().UTC(), alias: rec.Alias, provider: rec.Provider, failed: rec.StatusCode >= 400}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.records = append(t.records, rec)
 	if len(t.records) > maxRecords {
 		t.records = t.records[len(t.records)-maxRecords:]
 	}
+	if len(t.completions) < maxRecords {
+		t.completions = append(t.completions, done)
+	} else {
+		t.completions[t.nextCompletion] = done
+		t.nextCompletion = (t.nextCompletion + 1) % maxRecords
+	}
 }
 
 func (t *telemetry) snapshot(now time.Time) TelemetrySnapshot {
-	live := t.liveRecords(now)
+	live, completed := t.liveRecords(now)
 	snap := newTelemetrySnapshot()
+	snap.Completed60s = aggregateCompletions(completed, now)
 	overall, perRoute, providerWindow := aggregateTelemetryRecords(&snap, live, now)
 	if len(snap.Recent) > recentCap {
 		snap.Recent = snap.Recent[len(snap.Recent)-recentCap:]
@@ -95,7 +128,7 @@ func (t *telemetry) snapshot(now time.Time) TelemetrySnapshot {
 	return snap
 }
 
-func (t *telemetry) liveRecords(now time.Time) []RequestRecord {
+func (t *telemetry) liveRecords(now time.Time) ([]RequestRecord, []completion) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	live := make([]RequestRecord, 0, len(t.records))
@@ -105,7 +138,33 @@ func (t *telemetry) liveRecords(now time.Time) []RequestRecord {
 		}
 	}
 	t.records = append(t.records[:0], live...)
-	return live
+	return live, slices.Clone(t.completions)
+}
+
+func aggregateCompletions(records []completion, now time.Time) CompletedRequests {
+	result := CompletedRequests{
+		ByRoute:    map[string]CompletionStat{},
+		ByProvider: map[string]CompletionStat{},
+	}
+	start := now.Add(-completionWindow)
+	for _, rec := range records {
+		if !rec.at.After(start) || rec.at.After(now) {
+			continue
+		}
+		result.CompletionStat = result.CompletionStat.add(rec.failed)
+		result.ByRoute[rec.alias] = result.ByRoute[rec.alias].add(rec.failed)
+		result.ByProvider[rec.provider] = result.ByProvider[rec.provider].add(rec.failed)
+	}
+	return result
+}
+
+func (s CompletionStat) add(failed bool) CompletionStat {
+	s.Count++
+	if failed {
+		s.Errors++
+	}
+	s.ErrPct = float64(s.Errors) * 100 / float64(s.Count)
+	return s
 }
 
 func newTelemetrySnapshot() TelemetrySnapshot {
