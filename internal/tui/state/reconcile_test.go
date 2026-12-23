@@ -109,13 +109,13 @@ func TestRuntimeReconcileDoesNotDuplicateTrackedTask(t *testing.T) {
 func TestCLIBackendRefreshReportsActiveTask(t *testing.T) {
 	runner := mappedCommandRunner{
 		responses: map[string][]byte{
-			"version":                            []byte("noca 0.3.7\n"),
-			"--output json sandbox list":         []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
-			"--output json vm list":              []byte(`{"vms":[]}`),
-			"--output json router status":        []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
-			"--output json router provider list": []byte(`{"providers":[]}`),
-			"--output json router route list":    []byte(`{"routes":[]}`),
-			"--output json task list sbx1":       []byte(`{"tasks":[{"task_id":"t-running","state":"running","original_query":"survey the desktop"}]}`),
+			"version":                                    []byte("noca 0.3.7\n"),
+			"--output json sandbox list":                 []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
+			"--output json vm list":                      []byte(`{"vms":[]}`),
+			"--output json router status":                []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
+			"--output json router provider list":         []byte(`{"providers":[]}`),
+			"--output json router route list":            []byte(`{"routes":[]}`),
+			"--output json task list sbx1 --active-only": []byte(`{"tasks":[{"task_id":"t-running","state":"running","original_query":"survey the desktop"}]}`),
 		},
 	}
 	backend := &CLIBackend{Commands: runner}
@@ -128,7 +128,7 @@ func TestCLIBackendRefreshReportsActiveTask(t *testing.T) {
 		t.Fatalf("ActiveTasks len = %d, want 1: %#v", len(snap.ActiveTasks), snap.ActiveTasks)
 	}
 	got := snap.ActiveTasks[0]
-	if got.SandboxID != "sbx1" || got.TaskID != "t-running" || got.State != "running" {
+	if got.SandboxID != "sbx1" || got.TaskID != "t-running" || got.State != "running" || got.Query != "survey the desktop" {
 		t.Fatalf("ActiveTasks[0] = %#v, want sbx1/t-running/running", got)
 	}
 }
@@ -138,13 +138,13 @@ func TestCLIBackendRefreshReportsActiveTask(t *testing.T) {
 func TestCLIBackendRefreshIgnoresTerminalTasks(t *testing.T) {
 	runner := mappedCommandRunner{
 		responses: map[string][]byte{
-			"version":                            []byte("noca 0.3.7\n"),
-			"--output json sandbox list":         []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
-			"--output json vm list":              []byte(`{"vms":[]}`),
-			"--output json router status":        []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
-			"--output json router provider list": []byte(`{"providers":[]}`),
-			"--output json router route list":    []byte(`{"routes":[]}`),
-			"--output json task list sbx1":       []byte(`{"tasks":[{"task_id":"t-done","state":"completed"}]}`),
+			"version":                                    []byte("noca 0.3.7\n"),
+			"--output json sandbox list":                 []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
+			"--output json vm list":                      []byte(`{"vms":[]}`),
+			"--output json router status":                []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
+			"--output json router provider list":         []byte(`{"providers":[]}`),
+			"--output json router route list":            []byte(`{"routes":[]}`),
+			"--output json task list sbx1 --active-only": []byte(`{"tasks":[{"task_id":"t-done","state":"completed"}]}`),
 		},
 	}
 	backend := &CLIBackend{Commands: runner}
@@ -161,13 +161,13 @@ func TestCLIBackendRefreshIgnoresTerminalTasks(t *testing.T) {
 func TestCLIBackendRefreshIgnoresPausedTaskStoppedByOperator(t *testing.T) {
 	runner := mappedCommandRunner{
 		responses: map[string][]byte{
-			"version":                            []byte("noca 0.3.7\n"),
-			"--output json sandbox list":         []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
-			"--output json vm list":              []byte(`{"vms":[]}`),
-			"--output json router status":        []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
-			"--output json router provider list": []byte(`{"providers":[]}`),
-			"--output json router route list":    []byte(`{"routes":[]}`),
-			"--output json task list sbx1":       []byte(`{"tasks":[{"task_id":"t-stopped","state":"paused","reason":"stopped"}]}`),
+			"version":                                    []byte("noca 0.3.7\n"),
+			"--output json sandbox list":                 []byte(`{"sandboxes":[{"id":"sbx1","name":"sbx1","state":"ready"}],"bindings":[]}`),
+			"--output json vm list":                      []byte(`{"vms":[]}`),
+			"--output json router status":                []byte(`{"healthy":true,"listen":":8090","metrics":[],"provider_stats":{},"route_metrics":{},"recent":[]}`),
+			"--output json router provider list":         []byte(`{"providers":[]}`),
+			"--output json router route list":            []byte(`{"routes":[]}`),
+			"--output json task list sbx1 --active-only": []byte(`{"tasks":[{"task_id":"t-stopped","state":"paused","reason":"stopped"}]}`),
 		},
 	}
 	backend := &CLIBackend{Commands: runner}

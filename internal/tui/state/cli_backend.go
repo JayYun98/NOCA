@@ -149,7 +149,7 @@ func applyRouterLifecycleSnapshot(snap *LifecycleSnapshot, routerSnap LifecycleS
 // failing the whole refresh.
 func (b *CLIBackend) activeTaskForSandbox(ctx context.Context, sandboxID string) *ActiveTaskInfo {
 	var resp cliTaskListResponse
-	if err := b.runCLIJSON(ctx, nil, &resp, "task", "list", sandboxID); err != nil {
+	if err := b.runCLIJSON(ctx, nil, &resp, "task", "list", sandboxID, "--active-only"); err != nil {
 		return nil
 	}
 	for _, task := range resp.Tasks {
@@ -165,8 +165,6 @@ func (b *CLIBackend) activeTaskForSandbox(ctx context.Context, sandboxID string)
 	return nil
 }
 
-// isActiveHarnessState reports whether a harness task state means the task is
-// still in flight (mirrors the harness CLI's active-task definition).
 func isActiveHarnessState(state, reason string) bool {
 	state = strings.ToLower(strings.TrimSpace(state))
 	reason = strings.ToLower(strings.TrimSpace(reason))

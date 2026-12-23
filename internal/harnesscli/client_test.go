@@ -174,3 +174,46 @@ func TestValidateLiteRequestRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestListActiveOldAgent(t *testing.T) {
+	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
+		t.Run(runtime, func(t *testing.T) {
+			var calls []string
+			client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+				cmd, flags := nativeTestCommand(args)
+				calls = append(calls, strings.Join(append([]string{cmd}, flags...), " "))
+				if len(calls) == 1 {
+					return openshell.Result{Stdout: `{"ok":false,"error":{"code":"invalid_arguments","message":"unrecognized arguments: --active-only"}}`}, errors.New("exit 2")
+				}
+				return nativeResponse(`{"tasks":[{"status":"succeeded"},{"status":"interrupted"},{"status":"paused","reason":"stopped"},{"task_id":"match","status":"awaiting_input","query":"choose"},{"status":"running"}]}`), nil
+			})}
+			raw, err := client.ListActive(t.Context(), "sbx", "")
+			if err != nil || !reflect.DeepEqual(calls, []string{"list --active-only", "list"}) {
+				t.Fatalf("calls=%v err=%v", calls, err)
+			}
+			var got listResponse
+			want := []map[string]any{{"task_id": "match", "status": "awaiting_input", "state": "awaiting_feedback", "query": "choose", "original_query": "choose"}}
+			if err := json.Unmarshal(raw, &got); err != nil || !reflect.DeepEqual(got.Tasks, want) {
+				t.Fatalf("list=%s err=%v", raw, err)
+			}
+		})
+	}
+}
+
+func TestListActiveDoesNotRetryOtherErrors(t *testing.T) {
+	for _, stdout := range []string{
+		`{"ok":false,"error":{"code":"invalid_arguments","message":"unrecognized arguments: --other"}}`,
+		`{"ok":false,"error":{"code":"storage_error","message":"unrecognized arguments: --active-only"}}`,
+		`{"ok":true,"data":{"tasks":null}}`,
+		`unrecognized arguments: --active-only`,
+	} {
+		calls := 0
+		client := &Client{AgentRuntime: sandboxpkg.RuntimeNative, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+			calls++
+			return openshell.Result{Stdout: stdout}, nil
+		})}
+		if _, err := client.ListActive(t.Context(), "sbx", ""); err == nil || calls != 1 {
+			t.Fatalf("stdout=%q calls=%d err=%v", stdout, calls, err)
+		}
+	}
+}

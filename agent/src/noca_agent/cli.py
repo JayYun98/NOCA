@@ -128,7 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
     lite_status.add_argument("--limit", type=event_limit, default=20, metavar="1..1000")
     lite_terminate = commands.add_parser("lite-terminate", help="End the running Lite session", allow_abbrev=False)
     lite_terminate.add_argument("--status", choices=("succeeded", "failed", "interrupted"), default="succeeded")
-    commands.add_parser("list", help="List persisted tasks without executing them", allow_abbrev=False)
+    listing = commands.add_parser("list", help="List persisted tasks without executing them", allow_abbrev=False)
+    listing.add_argument("--active-only", action="store_true", help="Return only the newest active task")
     for name in ("run", "status", "result", "events", "pause", "stop", "respond", "resume", "replan"):
         command = commands.add_parser(name, help=f"{name} a task", allow_abbrev=False)
         command.add_argument("--task-id", required=True, type=identifier)
@@ -322,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             store = Store(settings.state_dir)
             if args.command == "list":
-                data = {"tasks": store.list_tasks()}
+                data = {"tasks": store.list_tasks(active_only=args.active_only)}
             elif args.command == "events":
                 data = {"events": store.events(task_id, after=args.after, limit=args.limit)}
             else:

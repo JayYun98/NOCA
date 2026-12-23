@@ -247,6 +247,7 @@ var taskPlanShowCmd = &cobra.Command{
 }
 
 func init() {
+	taskListCmd.Flags().Bool("active-only", false, "Return only the newest active task")
 	addTaskIDFlag(taskStartCmd, true)
 	taskStartCmd.Flags().String("query", "", "Task description for a brand-new task (required for new tasks, omit for resume)")
 	taskStartCmd.Flags().String(modelConfigFlagName, "", "Save model compatibility overrides from a local TOML file for this and future tasks (requires --query)")
@@ -334,7 +335,11 @@ func runTaskList(cmd *cobra.Command, target string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := client.List(cmd.Context(), target, taskRunsDirForExistingTask(target))
+	list := client.List
+	if mustGetBool(cmd, "active-only") {
+		list = client.ListActive
+	}
+	raw, err := list(cmd.Context(), target, taskRunsDirForExistingTask(target))
 	if err != nil {
 		return err
 	}

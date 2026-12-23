@@ -478,6 +478,21 @@ func TestTaskListUsesRecordedGatewayAndWorkspace(t *testing.T) {
 	if len(fakeRuntime.args) < len(wantPrefix) || strings.Join(fakeRuntime.args[:len(wantPrefix)], "\x00") != strings.Join(wantPrefix, "\x00") {
 		t.Fatalf("args = %#v, want prefix %#v", fakeRuntime.args, wantPrefix)
 	}
+	if fakeRuntime.args[len(fakeRuntime.args)-1] != "list" {
+		t.Fatalf("expected full list by default, got %v", fakeRuntime.args)
+	}
+	setTaskFlag(t, taskListCmd, "active-only", "true")
+	t.Cleanup(func() {
+		_ = taskListCmd.Flags().Set("active-only", "false")
+		taskListCmd.Flags().Lookup("active-only").Changed = false
+	})
+	stdout.Reset()
+	if err := taskListCmd.RunE(taskListCmd, []string{"sbx_scoped"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(strings.Join(fakeRuntime.args, " "), " list --active-only") || !strings.Contains(stdout.String(), `"tasks": []`) {
+		t.Fatalf("args=%v output=%s", fakeRuntime.args, stdout.String())
+	}
 }
 
 func TestTaskClientRejectsIncompleteGatewayBinding(t *testing.T) {

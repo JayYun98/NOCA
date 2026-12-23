@@ -6,6 +6,7 @@ package harnesscli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -149,6 +150,33 @@ func (c *Client) Destroy(ctx context.Context, target, taskID, runsDir string) er
 
 func (c *Client) List(ctx context.Context, target, runsDir string) (json.RawMessage, error) {
 	return c.readHarnessJSON(ctx, target, runsDir, "list")
+}
+
+// ListActive selects the task to reattach in the TUI. Unlike ActiveTask for
+// start conflicts, an interrupted task does not qualify.
+func (c *Client) ListActive(ctx context.Context, target, runsDir string) (json.RawMessage, error) {
+	raw, err := c.readHarnessJSON(ctx, target, runsDir, "list", "--active-only")
+	var native *nativeError
+	if !errors.As(err, &native) || native.Code != "invalid_arguments" || native.Message != "unrecognized arguments: --active-only" {
+		return raw, err
+	}
+
+	raw, err = c.List(ctx, target, runsDir)
+	if err != nil {
+		return nil, err
+	}
+	var payload listResponse
+	if err := decodeNativeJSON(raw, &payload); err != nil {
+		return nil, err
+	}
+	for _, task := range payload.Tasks {
+		state, _ := task["state"].(string)
+		reason, _ := task["reason"].(string)
+		if isActiveTaskState(state, reason) && !strings.EqualFold(strings.TrimSpace(state), "interrupted") {
+			return json.Marshal(listResponse{Tasks: []map[string]any{task}})
+		}
+	}
+	return json.RawMessage(`{"tasks":[]}`), nil
 }
 
 func (c *Client) Status(ctx context.Context, target, taskID, runsDir string) (json.RawMessage, error) {

@@ -340,6 +340,33 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(code, 4)
         self.assertEqual(json.loads(out)["error"]["code"], "storage_error")
 
+    def test_list_active_only_filters_before_selecting_the_newest_match(self):
+        from noca_agent.store import Store
+        state = self.root / "tasks"
+        args = ["--state-dir", str(state), "list", "--active-only"]
+
+        def active():
+            code, out, _ = invoke(args)
+            self.assertEqual(code, 0, out)
+            return json.loads(out)["data"]["tasks"]
+
+        self.assertEqual(active(), [])
+        self.assertFalse(state.exists())
+        store = Store(state, create=True)
+        for status in ("planning", "running", "paused", "awaiting_input", "pausing"):
+            with self.subTest(status=status):
+                with store._connection(write=True) as db:
+                    db.execute("DELETE FROM tasks")
+                    db.executemany("INSERT INTO tasks(id,query,mode,status) VALUES(?,?,'parallel',?)", [
+                        ("older", "old", "running"), ("match", "chosen", status),
+                        ("newer", "skip", "interrupted"), ("done", "skip", "succeeded"),
+                    ])
+                self.assertEqual(active(), [{"task_id": "match", "query": "chosen", "mode": "parallel",
+                                             "status": status, "revision": 0}])
+        with store._connection(write=True) as db:
+            db.execute("UPDATE tasks SET status='stopped' WHERE id IN ('older','match')")
+        self.assertEqual(active(), [])
+
     def test_list_ignores_launcher_artifacts_before_first_task(self):
         from noca_agent.store import Store
         state = self.root / "tasks"

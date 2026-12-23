@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,10 @@ def build_parser():
     parser.add_argument('--config', type=Path)
     parser.add_argument('--state-dir', type=Path)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('list')
+    listing = commands.add_parser('list', allow_abbrev=False)
+    # The Codex image inherits Store from a separately pinned native image.
+    if 'active_only' in inspect.signature(Store.list_tasks).parameters:
+        listing.add_argument('--active-only', action='store_true', help='Return only the newest active task')
     commands.add_parser('tools')
     for name in ('run', 'resume', 'status', 'result', 'events', 'pause', 'stop', 'respond', 'replan'):
         p = commands.add_parser(name, allow_abbrev=False)
@@ -74,7 +78,8 @@ def main(argv=None):
             data = asyncio.run(Runtime(task_id, root, getattr(args, 'query', None),
                                        getattr(args, 'mode', 'sequential'), approve_tools=getattr(args, 'approve_tools', False)).run())
         elif args.command == 'list':
-            data = {'tasks': store.list_tasks()}
+            tasks = store.list_tasks(active_only=True) if getattr(args, 'active_only', False) else store.list_tasks()
+            data = {'tasks': tasks}
         elif args.command == 'tools':
             data = tool_catalog()
         elif args.command == 'events':

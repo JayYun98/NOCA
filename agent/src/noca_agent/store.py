@@ -169,7 +169,7 @@ class Store:
             raise StoreError("task_not_found")
         return row
 
-    def list_tasks(self):
+    def list_tasks(self, *, active_only: bool = False):
         try:
             try:
                 self.root.stat()
@@ -190,9 +190,13 @@ class Store:
         except OSError:
             raise StoreError("storage_unavailable") from None
         with self._connection() as db:
-            return [dict(row) for row in db.execute(
-                "SELECT id AS task_id, query, mode, status, revision FROM tasks ORDER BY rowid DESC"
-            )]
+            sql = "SELECT id AS task_id, query, mode, status, revision FROM tasks"
+            if active_only:
+                sql += " WHERE status IN ('planning', 'running', 'pausing', 'paused', 'awaiting_input')"
+                sql += " ORDER BY rowid DESC LIMIT 1"
+            else:
+                sql += " ORDER BY rowid DESC"
+            return [dict(row) for row in db.execute(sql)]
 
     @staticmethod
     def _event(db, task_id, kind, payload):
