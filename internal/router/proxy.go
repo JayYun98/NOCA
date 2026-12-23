@@ -311,6 +311,10 @@ func (p *Proxy) forwardInference(w http.ResponseWriter, r *http.Request, body []
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if wantsStream && resp.StatusCode < 400 {
+		if anthropic, ok := translator.(*AnthropicTranslator); ok {
+			options, _ := payload["stream_options"].(map[string]any)
+			anthropic.includeUsage, _ = options["include_usage"].(bool)
+		}
 		streamInferenceResponse(w, resp, translator)
 		return
 	}

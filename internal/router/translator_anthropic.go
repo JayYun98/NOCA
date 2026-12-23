@@ -12,7 +12,7 @@ import (
 )
 
 // AnthropicTranslator converts between OpenAI-compatible and Anthropic API formats.
-type AnthropicTranslator struct{}
+type AnthropicTranslator struct{ includeUsage bool }
 
 // ─── Task 6: Request Translation ─────────────────────────────────────────────
 
@@ -363,6 +363,7 @@ func applyAnthropicJSONResponseHint(payload map[string]any) {
 
 func removeUnsupportedAnthropicFields(payload map[string]any) {
 	for _, field := range []string{
+		"stream_options",
 		"frequency_penalty",
 		"presence_penalty",
 		"logprobs",
@@ -600,22 +601,24 @@ func toString(v any) string {
 
 func (t *AnthropicTranslator) TranslateStream(reader io.Reader) io.Reader {
 	pr, pw := io.Pipe()
-	go translateAnthropicStream(reader, pw)
+	go translateAnthropicStream(reader, pw, t.includeUsage)
 	return pr
 }
 
 type anthropicStreamState struct {
-	writer       io.Writer
-	currentEvent string
-	msgID        any
-	currentTool  *streamToolCall
-	toolIndex    int
+	writer                    io.Writer
+	currentEvent              string
+	msgID                     any
+	currentTool               *streamToolCall
+	toolIndex                 int
+	includeUsage              bool
+	inputTokens, outputTokens *float64
 }
 
-func translateAnthropicStream(reader io.Reader, writer *io.PipeWriter) {
+func translateAnthropicStream(reader io.Reader, writer *io.PipeWriter, includeUsage bool) {
 	scanner := bufio.NewScanner(reader)
 	defer func() { _ = writer.CloseWithError(scanner.Err()) }()
-	state := anthropicStreamState{writer: writer, msgID: "msg_stream"}
+	state := anthropicStreamState{writer: writer, msgID: "msg_stream", includeUsage: includeUsage}
 	for scanner.Scan() {
 		state.processLine(scanner.Text())
 	}
@@ -648,12 +651,33 @@ func (s *anthropicStreamState) processEvent(event map[string]any) {
 	case "message_delta":
 		s.processMessageDelta(event)
 	case "message_stop":
+		if s.includeUsage && s.inputTokens != nil && s.outputTokens != nil {
+			writeSSE(s.writer, map[string]any{
+				"id": s.msgID, "object": "chat.completion.chunk", "choices": []any{},
+				"usage": map[string]any{
+					"prompt_tokens": *s.inputTokens, "completion_tokens": *s.outputTokens,
+					"total_tokens": *s.inputTokens + *s.outputTokens,
+				},
+			})
+		}
 		_, _ = fmt.Fprint(s.writer, "data: [DONE]\n\n")
+	}
+}
+
+func (s *anthropicStreamState) updateUsage(value any) {
+	usage, _ := value.(map[string]any)
+	if input, ok := usage["input_tokens"].(float64); ok {
+		s.inputTokens = &input
+	}
+	// Messages streams report cumulative output, not a per-chunk increment.
+	if output, ok := usage["output_tokens"].(float64); ok {
+		s.outputTokens = &output
 	}
 }
 
 func (s *anthropicStreamState) processMessageStart(event map[string]any) {
 	if msg, ok := event["message"].(map[string]any); ok {
+		s.updateUsage(msg["usage"])
 		if id, ok := msg["id"]; ok {
 			s.msgID = id
 		}
@@ -712,8 +736,9 @@ func (s *anthropicStreamState) writeToolCallDelta(partial string) {
 }
 
 func (s *anthropicStreamState) processMessageDelta(event map[string]any) {
+	s.updateUsage(event["usage"])
 	delta, ok := event["delta"].(map[string]any)
-	if !ok {
+	if !ok || toString(delta["stop_reason"]) == "" {
 		return
 	}
 	finishChunk := map[string]any{

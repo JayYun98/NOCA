@@ -669,8 +669,22 @@ func assertFinishReasonChunk(t *testing.T, chunks []map[string]any) {
 	}
 }
 
+func TestAnthropicStreamCumulativeUsage(t *testing.T) {
+	stream := strings.Replace(anthropicTextResponseSSE(), "event: message_delta",
+		"event: message_delta\ndata: {\"delta\":{},\"usage\":{\"output_tokens\":1}}\n\nevent: message_delta", 1)
+	translator := &AnthropicTranslator{includeUsage: true}
+	out, err := io.ReadAll(translator.TranslateStream(strings.NewReader(stream)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(out), `"finish_reason"`) != 1 || strings.Count(string(out), `"usage"`) != 1 ||
+		!strings.Contains(string(out), `"total_tokens":12`) {
+		t.Fatalf("want final cumulative usage only: %s", out)
+	}
+}
+
 func TestAnthropicTranslator_TranslateStream_ToolUse(t *testing.T) {
-	translator := &AnthropicTranslator{}
+	translator := &AnthropicTranslator{includeUsage: true}
 
 	anthropicSSE := strings.Join([]string{
 		"event: message_start",
@@ -706,6 +720,9 @@ func TestAnthropicTranslator_TranslateStream_ToolUse(t *testing.T) {
 
 	output := string(out)
 
+	if strings.Contains(output, `"usage"`) {
+		t.Fatal("invented usage for a stream without counts")
+	}
 	// Should contain tool call name and id
 	if !strings.Contains(output, "get_weather") {
 		t.Error("output should contain tool name 'get_weather'")

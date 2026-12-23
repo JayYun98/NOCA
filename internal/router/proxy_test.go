@@ -620,3 +620,41 @@ func TestProxy_ParserRequiresImage(t *testing.T) {
 		t.Fatalf("error code = %v, want bad_request", errObj["code"])
 	}
 }
+
+func TestProxyAnthropicStreamUsage(t *testing.T) {
+	t.Setenv("TEST_ANTH_KEY", "test-key")
+	for _, include := range []bool{true, false} {
+		t.Run(fmt.Sprint(include), func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request["stream_options"] != nil {
+					t.Errorf("unexpected upstream request: %v (err %v)", request, err)
+				}
+				_, _ = io.WriteString(w, anthropicTextResponseSSE())
+			}))
+			defer upstream.Close()
+			cfg := emptyConfig()
+			cfg.Routes["alias"] = Route{Provider: "p", Model: "test"}
+			cfg.Providers["p"] = Provider{Type: "anthropic", BaseURL: upstream.URL, APIKeyEnv: "TEST_ANTH_KEY"}
+			body := fmt.Sprintf(`{"model":"alias","stream":true,"stream_options":{"include_usage":%t},"messages":[{"role":"user","content":"hi"}]}`, include)
+			w := postJSON(newTestProxy(cfg), "/v1/chat/completions", body)
+			out := w.Body.String()
+			assertTranslatedTextOutput(t, out)
+			chunks := parseTranslatedChunks(t, out)
+			assertFinishReasonChunk(t, chunks)
+			if !include {
+				if strings.Contains(out, `"usage"`) {
+					t.Fatal("unexpected usage without opt-in")
+				}
+				return
+			}
+			last := chunks[len(chunks)-1]
+			usage, _ := last["usage"].(map[string]any)
+			if usage["prompt_tokens"] != 10.0 || usage["completion_tokens"] != 2.0 || usage["total_tokens"] != 12.0 ||
+				strings.Count(out, `"usage"`) != 1 || !strings.HasSuffix(strings.TrimSpace(out), "data: [DONE]") ||
+				len(last["choices"].([]any)) != 0 {
+				t.Fatalf("missing final usage before DONE: %s", out)
+			}
+		})
+	}
+}
