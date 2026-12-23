@@ -143,21 +143,54 @@ class CompactionError(Exception):
     """History could not be safely reduced; leave the original continuation intact."""
 
 
+class ArchiveReader:
+    """Cache one bounded text rendering for sequential pages in a single executor."""
+
+    def __init__(self, artifacts: Path):
+        self.artifacts = artifacts
+        self._cached = None
+
+    def read(self, archive_id: str, message_index: int = 0, offset: int = 0) -> dict:
+        if not _ARCHIVE_NAME.fullmatch(archive_id):
+            raise ModelRetry("Use the context-<id>.json archive identifier from the handoff.")
+        path = self.artifacts / archive_id
+        if path.is_symlink() or path.resolve().parent != self.artifacts.resolve():
+            raise ModelRetry("Archive must belong to this task.")
+        try:
+            stat = path.stat()
+            key = (archive_id, message_index, stat.st_dev, stat.st_ino, stat.st_size,
+                   stat.st_mtime_ns, stat.st_ctime_ns)
+            if self._cached is not None and self._cached[0] == key:
+                _, content, count = self._cached
+            else:
+                messages = ModelMessagesTypeAdapter.validate_json(path.read_bytes())
+                count = len(messages)
+                if not 0 <= message_index < count:
+                    raise ModelRetry("Invalid message index or offset.")
+                content = _archive_text(messages[message_index])
+                if 6000 < len(content) <= 256_000:
+                    self._cached = key, content, count
+        except (OSError, ValueError):
+            raise ModelRetry("Saved context archive is unavailable.") from None
+        if offset < 0:
+            raise ModelRetry("Invalid message index or offset.")
+        if offset > len(content):
+            raise ModelRetry("Offset exceeds this message's text length.")
+        end = min(offset + 6000, len(content))
+        return {'archive_id': archive_id, 'message_index': message_index,
+                'message_count': count, 'content': content[offset:end],
+                'next_offset': end if end < len(content) else None,
+                'next_message_index': message_index + 1 if message_index + 1 < count else None,
+                'historical': True}
+
+
 def read_archive(artifacts: Path, archive_id: str, message_index: int = 0,
                  offset: int = 0) -> dict:
-    """Read a bounded text page from this task's saved compaction history only."""
-    if not re.fullmatch(r"context-[0-9a-f]{32}\.json", archive_id):
-        raise ModelRetry("Use the context-<id>.json archive identifier from the handoff.")
-    path = artifacts / archive_id
-    if path.is_symlink() or path.resolve().parent != artifacts.resolve():
-        raise ModelRetry("Archive must belong to this task.")
-    try:
-        messages = ModelMessagesTypeAdapter.validate_json(path.read_bytes())
-    except (OSError, ValueError):
-        raise ModelRetry("Saved context archive is unavailable.") from None
-    if not 0 <= message_index < len(messages) or offset < 0:
-        raise ModelRetry("Invalid message index or offset.")
+    """Read a single page without retaining task state."""
+    return ArchiveReader(artifacts).read(archive_id, message_index, offset)
 
+
+def _archive_text(message) -> str:
     def text_only(value):
         if isinstance(value, dict):
             if value.get('kind') in {'binary', 'image-url', 'audio-url', 'video-url', 'document-url'}:
@@ -167,16 +200,8 @@ def read_archive(artifacts: Path, archive_id: str, message_index: int = 0,
             return [text_only(v) for v in value]
         return value
 
-    content = json.dumps(text_only(ModelMessagesTypeAdapter.dump_python(
-        [messages[message_index]], mode='json')[0]), ensure_ascii=False)
-    if offset > len(content):
-        raise ModelRetry("Offset exceeds this message's text length.")
-    end = min(offset + 6000, len(content))
-    return {'archive_id': archive_id, 'message_index': message_index,
-            'message_count': len(messages), 'content': content[offset:end],
-            'next_offset': end if end < len(content) else None,
-            'next_message_index': message_index + 1 if message_index + 1 < len(messages) else None,
-            'historical': True}
+    return json.dumps(text_only(ModelMessagesTypeAdapter.dump_python(
+        [message], mode='json')[0]), ensure_ascii=False)
 
 
 def estimated_tokens(messages, *, use_usage=True):
