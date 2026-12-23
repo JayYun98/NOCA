@@ -81,6 +81,20 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
                     pending.remove(part.tool_call_id)
         self.assertFalse(pending)
 
+    async def test_cut_search_visits_linear_history_and_keeps_earliest_fitting_cut(self):
+        from unittest.mock import patch
+
+        messages = history(32)
+        expected = next(i for i in range(3, len(messages) - 1, 2)
+                        if estimated_tokens([messages[0], *messages[i:]], use_usage=False) < 12000 * .65 * .8)
+        with patch.object(ModelMessagesTypeAdapter, "dump_python",
+                          wraps=ModelMessagesTypeAdapter.dump_python) as dump:
+            result = await self.compactor.process(None, messages)
+        self.assertEqual(self.calls, [messages[:expected]])
+        self.assertEqual(result[2:], messages[expected:])
+        # Initial estimate, cut search and final validation should each visit at most one history.
+        self.assertLessEqual(sum(len(c.args[0]) for c in dump.call_args_list), 3 * len(messages))
+
     async def test_omitted_fact_can_be_recovered_exactly_after_compaction(self):
         messages = history()
         messages[2].parts[0].content += ' Unresolved candidate: receipt-007, amount 123.45; NOT verified.'
