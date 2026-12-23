@@ -304,6 +304,23 @@ class CommandTests(unittest.TestCase):
             browser.assert_not_called()
         self.assertEqual(sorted(p.name for p in target.iterdir()), ["servers.yaml"])
 
+    def test_check_validates_fraction_for_executor_models_only(self):
+        args = ["--config", str(self.config), "config"]
+        config = VALID + "\n[limits]\ncontext_compaction_fraction = 0.7\n"
+        self.config.write_text(config)
+        self.assertEqual(invoke(args)[0], 0)
+        code, out, _ = invoke(args + ["--check"])
+        self.assertEqual(code, 2)
+        self.assertIn("computer_use", json.loads(out)["error"]["message"])
+        self.assertIn("context_window", out)
+        self.config.write_text(config + "context_compaction_tokens = 10000\n")
+        self.assertEqual(invoke(args + ["--check"])[0], 0)
+        executor_models = "".join(
+            f'[models.{role}]\nmodel="test"\nbase_url="https://model.example/v1"\ncontext_window=16000\n'
+            for role in ("computer_use", "browser_use", "terminal_use"))
+        self.config.write_text(config + executor_models)
+        self.assertEqual(invoke(args + ["--check"])[0], 0)
+
     def test_secrets_absent_from_cli_output(self):
         code, out, err = invoke(["--config", str(self.config), "config", "--check"])
         self.assertEqual(code, 0)

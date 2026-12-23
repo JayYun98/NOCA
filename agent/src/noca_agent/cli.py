@@ -185,6 +185,12 @@ def main(argv: list[str] | None = None) -> int:
             resolve_settings(settings, sections=(settings.services,))
         if args.command in ("run", "resume") or (args.command == "config" and args.check):
             settings.validate_execution()
+            if args.command == "config":
+                for role in ("computer_use", "browser_use", "terminal_use"):
+                    try:
+                        settings.limits.compaction_threshold(settings.model_for(role))
+                    except ConfigurationError as error:
+                        raise ConfigurationError(f"{role}: {error}") from error
     except ConfigurationError as error:
         emit(args.command, task_id, code="invalid_configuration", message=str(error))
         return 2

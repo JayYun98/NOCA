@@ -79,7 +79,7 @@ context_compaction_tokens = 120000
 | Settings you provide | Behavior |
 |---|---|
 | Neither | Compaction is disabled. |
-| `context_compaction_fraction` only | Needs a known `context_window` for the model. Without one, the run raises a configuration error as soon as an executor starts, with "Fraction-based compaction requires context_window or an explicit token threshold". `config --check` does not catch this. |
+| `context_compaction_fraction` only | Needs a known `context_window` with room for model output. `config --check` checks the effective computer, browser and terminal models and names the first incompatible role. At runtime, each executor checks its own model when it starts. |
 | `context_compaction_tokens` only | Used directly, with no fraction and no output reserve. |
 | Both | The token value acts as a lower override, and as the fallback when the window is unknown. |
 
