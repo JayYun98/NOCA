@@ -43,6 +43,10 @@ On failure `ok` is `false` and `error` holds `code`, `message` and `retryable`.
 Diagnostics also go to stderr. Exit code `0` means the command worked, not that the
 task succeeded: read the task's `status`.
 
+For `status`, `data.last_event_seq` is the last event sequence for that task in
+the same snapshot, or zero if there are no events. Pass it to `events --after`
+to read later events. Older agents may omit this field.
+
 | Exit code | Meaning |
 |---|---|
 | `0` | The command worked. |

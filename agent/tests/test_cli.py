@@ -315,6 +315,34 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(code, 4)
         self.assertEqual(json.loads(out)["error"]["code"], "task_not_found")
 
+    def test_status_cursor_tracks_only_this_tasks_snapshot(self):
+        from noca_agent.store import Store
+
+        state = self.root / "tasks"
+        store = Store(state, create=True)
+        store.create_task("t", "first", "sequential")
+        store.create_task("other", "second", "parallel")
+        store.queue_control("t", "pause", "pause")
+        store.queue_control("other", "pause", "pause")
+        last = store.events("t")[-1]["seq"]
+
+        read = Store._task
+
+        def read_then_append(db, task_id):
+            row = read(db, task_id)
+            with store._connection(write=True) as writer:
+                store._event(writer, task_id, "audit", {})
+            return row
+
+        prefix = ["--state-dir", str(state)]
+        with patch.object(Store, "_task", staticmethod(read_then_append)):
+            code, out, _ = invoke(prefix + ["status", "--task-id", "t"])
+        self.assertEqual(code, 0, out)
+        cursor = json.loads(out)["data"]["last_event_seq"]
+        self.assertEqual(cursor, last)
+        events = store.events("t", after=cursor)
+        self.assertEqual([event["kind"] for event in events], ["audit"])
+
     def test_list_is_offline_and_reports_store_failures(self):
         from noca_agent.store import Store
         state = self.root / "tasks"

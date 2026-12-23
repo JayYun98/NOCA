@@ -326,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == "events":
                 data = {"events": store.events(task_id, after=args.after, limit=args.limit)}
             else:
-                data = store.read_task(task_id)
+                data = store.read_task(task_id, include_event_cursor=args.command == "status")
                 if args.command == "status":
                     data["steps"] = [{"step_id": r["step_id"], "status": r["status"]} for r in data["steps"]]
                 else:

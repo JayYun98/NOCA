@@ -701,7 +701,7 @@ class Store:
     def _missing(cls, result):
         return [path for path in cls._artifacts(result) if not Path(path).is_file()]
 
-    def read_task(self, task_id: str):
+    def read_task(self, task_id: str, *, include_event_cursor: bool = False):
         with self._result_snapshot(task_id) as (db, row):
             checkpoint = db.execute(
                 "SELECT json_extract(payload,'$.checkpoint') FROM events WHERE task_id=? "
@@ -718,6 +718,10 @@ class Store:
             requests = db.execute(
                 "SELECT * FROM requests WHERE task_id=? ORDER BY rowid", (task_id,)
             ).fetchall()
+            if include_event_cursor:
+                last_event_seq = db.execute(
+                    "SELECT COALESCE(MAX(seq), 0) FROM events WHERE task_id=?", (task_id,)
+                ).fetchone()[0]
         with _decode_stored_data():
             snapshots = [json.loads(value) for value in results]
             decoded = [decode_result(value, load_history=False) for value in results]
@@ -733,7 +737,7 @@ class Store:
                         and isinstance(value.get("history"), dict)
                     ):
                         history_paths.append(value["history"]["path"])
-            return {
+            task = {
                 "task_id": task_id,
                 "query": row["query"],
                 "mode": row["mode"],
@@ -748,6 +752,9 @@ class Store:
                 "missing_artifacts": [p for r in decoded for p in self._missing(r)]
                 + [p for p in history_paths if not Path(p).is_file()],
             }
+            if include_event_cursor:
+                task["last_event_seq"] = last_event_seq
+            return task
 
     def events(self, task_id: str, *, after: int = 0, limit: int = 100):
         if after < 0 or not 1 <= limit <= 1000:

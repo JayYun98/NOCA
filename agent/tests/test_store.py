@@ -553,7 +553,7 @@ raise SystemExit(status)
         for command, expected in (
             ("list", {"tasks": self.store.list_tasks()}),
             ("events", {"events": self.store.events("t")}),
-            ("status", task),
+            ("status", {**task, "last_event_seq": self.store.events("t")[-1]["seq"]}),
             ("result", task),
         ):
             with self.subTest(command=command):
