@@ -17,7 +17,13 @@ func (t *OpenAITranslator) TranslateRequest(body []byte, route Route, provider P
 		return TranslatedRequest{}, fmt.Errorf("openai translator: unmarshal request body: %w", err)
 	}
 
-	// Rewrite the model field to the route's model.
+	return rewriteOpenAIRequest(payload, route, provider, path)
+}
+
+func rewriteOpenAIRequest(payload map[string]any, route Route, provider Provider, path string) (TranslatedRequest, error) {
+	if payload == nil {
+		return TranslatedRequest{}, fmt.Errorf("openai translator: expected a JSON object")
+	}
 	payload["model"] = route.Model
 
 	rewritten, err := json.Marshal(payload)

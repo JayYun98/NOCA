@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -117,6 +119,67 @@ func TestOpenAITranslator_TranslateRequest_ResponsesKeepsResponsesPath(t *testin
 	}
 	if _, ok := body["messages"]; ok {
 		t.Fatal("Responses request was translated into chat messages")
+	}
+}
+
+func TestOpenAIRewritePreservesRoutingPayload(t *testing.T) {
+	provider := Provider{Type: "openai"}
+	body := []byte(`{"model":"alias","input":"hello"}`)
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	got, err := translateInferenceRequest(&OpenAITranslator{}, body, payload, Route{Model: "target"}, provider, "/v1/responses")
+	if err != nil || string(got.Body) != `{"input":"hello","model":"target"}` || payload["model"] != "alias" {
+		t.Fatalf("request=%s, payload=%v, err=%v", got.Body, payload, err)
+	}
+}
+
+func TestOpenAIProxyMatchesByteTranslator(t *testing.T) {
+	t.Setenv("TEST_KEY", "test-key")
+	const path = "/v1/chat/completions"
+	const body = `{"model":"ignored","messages":[{"role":"user","content":"hello"}],"metadata":{"model":"nested"},"stream":true}`
+	route := Route{Provider: "p", Model: "upstream"}
+	provider := Provider{Type: "openai", APIKeyEnv: "TEST_KEY"}
+	want, err := (&OpenAITranslator{}).TranslateRequest([]byte(body), route, provider, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProxy(Config{
+		Routes:     map[string]Route{"alias": route},
+		Providers:  map[string]Provider{"p": provider},
+		Guardrails: GuardrailsConfig{Enabled: true, URL: "https://check.invalid", TimeoutSeconds: 2},
+	})
+	var paths []string
+	checkReply := `{"status":"passed","content":"hello"}`
+	p.client.Transport = nvidiaTransport(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		paths = append(paths, r.URL.Path)
+		reply := "data: [DONE]\n\n"
+		if r.URL.Path == "/v1/checks" {
+			reply = checkReply
+		} else {
+			got, err := io.ReadAll(r.Body)
+			if err != nil || !bytes.Equal(got, want.Body) || r.URL.String() != want.URL ||
+				r.Header.Get("Authorization") != want.Headers["Authorization"] || r.Header.Get(contentTypeHeader) != jsonContentType {
+				t.Errorf("unexpected upstream request: %s %s, err=%v", r.URL, got, err)
+			}
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("X-Model-Id", "alias")
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, req)
+	if strings.Join(paths, ",") != "/v1/checks,"+path || w.Code != 200 || !w.Flushed || w.Body.String() != "data: [DONE]\n\n" {
+		t.Fatalf("paths=%v, status=%d, flushed=%v, body=%q", paths, w.Code, w.Flushed, w.Body.String())
+	}
+
+	paths = nil
+	checkReply = `{"status":"blocked","content":"hello"}`
+	w = postJSON(p, path, strings.Replace(body, "ignored", "alias", 1))
+	if w.Code != http.StatusForbidden || strings.Join(paths, ",") != "/v1/checks" {
+		t.Fatalf("blocked request: paths=%v, status=%d", paths, w.Code)
 	}
 }
 

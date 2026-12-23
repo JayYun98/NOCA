@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -291,7 +292,7 @@ func (p *Proxy) forwardInference(w http.ResponseWriter, r *http.Request, body []
 	}
 
 	translator := TranslatorForType(provider.Type)
-	translated, err := translator.TranslateRequest(body, route, provider, r.URL.Path)
+	translated, err := translateInferenceRequest(translator, body, payload, route, provider, r.URL.Path)
 	if err != nil {
 		writeRequestTranslationError(w, err)
 		return
@@ -315,6 +316,13 @@ func (p *Proxy) forwardInference(w http.ResponseWriter, r *http.Request, body []
 		return
 	}
 	forwardInferenceResponse(w, resp, translator)
+}
+
+func translateInferenceRequest(translator Translator, body []byte, payload map[string]any, route Route, provider Provider, path string) (TranslatedRequest, error) {
+	if provider.Type == "openai" {
+		return rewriteOpenAIRequest(maps.Clone(payload), route, provider, path)
+	}
+	return translator.TranslateRequest(body, route, provider, path)
 }
 
 func writeRequestTranslationError(w http.ResponseWriter, err error) {
