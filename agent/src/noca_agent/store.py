@@ -125,6 +125,11 @@ class Store:
                             "PRAGMA user_version=1",
                         ):
                             db.execute(statement)
+                    # Existing v1 stores also need a bounded latest-checkpoint lookup.
+                    db.execute(
+                        "CREATE INDEX IF NOT EXISTS task_checkpoints ON events(task_id, seq) "
+                        "WHERE kind='progress' AND json_type(payload,'$.checkpoint')='object'"
+                    )
             except OSError:
                 raise StoreError("storage_unavailable") from None
 
