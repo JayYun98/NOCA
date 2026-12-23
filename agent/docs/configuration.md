@@ -19,7 +19,7 @@ noca-agent [--config PATH] [--state-dir PATH] [--mcp-registry PATH] <command> ..
 | `run --task-id ID --query TEXT --mode sequential\|parallel [--approve-tools]` | Create and run a task. A query and a mode are required; there is no default objective. Without `--approve-tools`, actions that could change the target pause for your approval. With it, tool execution is pre-approved for the whole task (the choice is saved, so `resume` keeps it), except file transfers that overwrite an existing destination. |
 | `list` | List saved tasks without running anything. |
 | `status`, `result --task-id ID` | Show a task's progress or final result. |
-| `events --task-id ID [--after N] [--limit N]` | Page through the event log. `--after` is an exclusive sequence number; `--limit` is 1–1000. |
+| `events --task-id ID [--after N \| --tail] [--limit N]` | Return the first events after an exclusive sequence number (default 0), or the latest events with `--tail`. Both return ascending sequences. `--limit` is 1–1000 (default 100). |
 | `pause`, `stop`, `resume --task-id ID` | Control a task. See [Architecture](architecture.md#commands). |
 | `respond --task-id ID --request-id ID (--answer TEXT \| --decision approve\|deny)` | Answer a question or approve or deny an action. Give exactly one of answer or decision. |
 | `replan --task-id ID --message TEXT` | Give a task new instructions. |

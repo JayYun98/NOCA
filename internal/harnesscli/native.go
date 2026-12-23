@@ -252,10 +252,14 @@ func (c *Client) nativeEventPage(ctx context.Context, target, taskID, runsDir st
 	if err != nil {
 		return nil, err
 	}
+	return decodeNativeEvents(result.Stdout, after)
+}
+
+func decodeNativeEvents(data string, after int) ([]nativeEvent, error) {
 	var page struct {
 		Events []nativeEvent `json:"events"`
 	}
-	if err := json.Unmarshal([]byte(result.Stdout), &page); err != nil {
+	if err := json.Unmarshal([]byte(data), &page); err != nil {
 		return nil, err
 	}
 	for _, event := range page.Events {
@@ -267,8 +271,34 @@ func (c *Client) nativeEventPage(ctx context.Context, target, taskID, runsDir st
 	return page.Events, nil
 }
 
+func unsupportedEventTail(result openshell.Result, err error) bool {
+	const message = "unrecognized arguments: --tail"
+	var agentErr *nativeError
+	if errors.As(err, &agentErr) {
+		return agentErr.Code == "invalid_arguments" && agentErr.Message == message
+	}
+	return result.ExitCode == 2 && strings.TrimSpace(result.Stdout) == "" &&
+		strings.HasSuffix(strings.TrimSpace(result.Stderr), ": error: "+message)
+}
+
 func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit int, runsDir string, cursor *int) (json.RawMessage, error) {
-	events := make([]map[string]any, 0)
+	if cursor == nil && limit > 0 && limit <= 1000 {
+		result, err := c.nativeExec(ctx, target, 30, runsDir, "events", taskIDFlag, taskID, "--tail", "--limit", strconv.Itoa(limit))
+		if err == nil {
+			events, err := decodeNativeEvents(result.Stdout, 0)
+			if err != nil {
+				return nil, err
+			}
+			if events == nil || len(events) > limit {
+				return nil, errors.New("invalid noca-agent event tail")
+			}
+			return marshalNativeEvents(taskID, events)
+		}
+		if !unsupportedEventTail(result, err) {
+			return nil, err
+		}
+	}
+	var events []nativeEvent
 	after := 0
 	if cursor != nil {
 		after = *cursor
@@ -278,9 +308,9 @@ func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit 
 		if err != nil {
 			return nil, err
 		}
-		for _, event := range page {
-			events = append(events, map[string]any{"seq": event.Seq, "kind": event.Kind, "type": event.Kind, "data": event.Data, "workflow_context": map[string]any{"task_id": taskID}})
-			after = event.Seq
+		events = append(events, page...)
+		if len(page) > 0 {
+			after = page[len(page)-1].Seq
 		}
 		if cursor != nil && limit > 0 && len(events) >= limit {
 			events = events[:limit]
@@ -293,7 +323,15 @@ func (c *Client) nativeEvents(ctx context.Context, target, taskID string, limit 
 			break
 		}
 	}
-	return json.Marshal(map[string]any{"task_id": taskID, "events": events})
+	return marshalNativeEvents(taskID, events)
+}
+
+func marshalNativeEvents(taskID string, events []nativeEvent) (json.RawMessage, error) {
+	output := make([]map[string]any, 0, len(events))
+	for _, event := range events {
+		output = append(output, map[string]any{"seq": event.Seq, "kind": event.Kind, "type": event.Kind, "data": event.Data, "workflow_context": map[string]any{"task_id": taskID}})
+	}
+	return json.Marshal(map[string]any{"task_id": taskID, "events": output})
 }
 
 func nativeLogPath(taskID, runsDir string) string {

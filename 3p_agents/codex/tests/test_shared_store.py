@@ -64,6 +64,21 @@ def test_exact_schema_and_native_readback(tmp_path, monkeypatch, capsys):
         asyncio.run(Runtime('task', runtime.root).run())
 
 
+def test_event_tail_and_legacy_store(tmp_path, capsys, monkeypatch):
+    store = Store(tmp_path, create=True)
+    store.create_task('task', 'read events', 'sequential')
+    with store.runner('task') as token:
+        store.record_audit('task', token, {'value': 1})
+    args = ['--state-dir', str(tmp_path), 'events', '--task-id', 'task', '--limit', '1']
+    assert run_with_harness.main(args + ['--tail']) == 0
+    assert json.loads(capsys.readouterr().out)['data']['events'] == store.events('task')[-1:]
+    monkeypatch.delattr(Store, 'tail_events')
+    assert run_with_harness.main(args + ['--tail']) == 2
+    assert json.loads(capsys.readouterr().out)['error']['code'] == 'invalid_arguments'
+    assert run_with_harness.main(args + ['--after', '0']) == 0
+    assert json.loads(capsys.readouterr().out)['data']['events'] == store.events('task')[:1]
+
+
 def test_feedback_response_resume_and_controls(tmp_path, monkeypatch):
     runtime = Runtime('feedback', tmp_path, 'Ask a question', approve_tools=True)
     async def ask(r):

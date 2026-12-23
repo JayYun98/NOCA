@@ -701,16 +701,31 @@ class Store:
             }
 
     def events(self, task_id: str, *, after: int = 0, limit: int = 100):
-        if after < 0 or not 1 <= limit <= 1000:
+        if after < 0:
+            raise ValueError("Invalid event cursor/limit")
+        return self._read_events(task_id, after, limit)
+
+    def tail_events(self, task_id: str, *, limit: int = 100):
+        return self._read_events(task_id, None, limit)
+
+    def _read_events(self, task_id: str, after: int | None, limit: int):
+        if not 1 <= limit <= 1000:
             raise ValueError("Invalid event cursor/limit")
         with self._connection() as db:
             self._task(db, task_id)
-            return [
-                {"seq": r["seq"], "kind": r["kind"], "data": json.loads(r["payload"])}
-                for r in db.execute(
+            if after is None:
+                rows = reversed(db.execute(
+                    "SELECT * FROM events WHERE task_id=? ORDER BY seq DESC LIMIT ?",
+                    (task_id, limit),
+                ).fetchall())
+            else:
+                rows = db.execute(
                     "SELECT * FROM events WHERE task_id=? AND seq>? ORDER BY seq LIMIT ?",
                     (task_id, after, limit),
                 )
+            return [
+                {"seq": r["seq"], "kind": r["kind"], "data": json.loads(r["payload"])}
+                for r in rows
             ]
 
     def step_history(self, task_id: str, step_id: str, *, load_history: bool = True) -> list[ExecutionResult]:

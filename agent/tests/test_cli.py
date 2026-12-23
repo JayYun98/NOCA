@@ -210,6 +210,22 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(json.loads(out)["error"]["code"], "task_not_found")
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["agent.toml"])
 
+    def test_event_tail_matches_last_task_events(self):
+        from noca_agent.store import Store
+
+        store = Store(self.root, create=True)
+        store.create_task("t", "read events", "sequential")
+        with store.runner("t") as token:
+            store.record_audit("t", token, {"value": 1})
+            store.create_task("other", "interleaved", "sequential")
+            store.record_audit("t", token, {"value": 2})
+            store.create_task("last", "unrelated", "sequential")
+            expected = store.events("t")[-2:]
+            code, out, err = invoke(["--state-dir", str(self.root), "events", "--task-id", "t",
+                                     "--tail", "--limit", "2"])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["data"]["events"], expected)
+
     def test_argument_errors_are_structured(self):
         cases = [[], ["missing"], ["status"], ["status", "--task-id", "../escape"],
                  ["run", "--task-id", "t", "--query", "x"],
@@ -218,6 +234,7 @@ class CommandTests(unittest.TestCase):
                  ["respond", "--task-id", "t", "--request-id", "q"],
                  ["respond", "--task-id", "t", "--request-id", "q", "--answer", "x", "--decision", "approve"],
                  ["events", "--task-id", "t", "--after", "-1"],
+                 ["events", "--task-id", "t", "--after", "0", "--tail"],
                  ["events", "--task-id", "t", "--limit", "1001"],
                  ["replan", "--task-id", "t", "--message", ""],
                  ["status", "--task", "t"]]

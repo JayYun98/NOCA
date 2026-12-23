@@ -125,9 +125,12 @@ func TestLogsUsePersistedEventsAndLimit(t *testing.T) {
 	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
 		t.Run(runtime, func(t *testing.T) {
 			client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
-				command, _ := nativeTestCommand(args)
+				command, rest := nativeTestCommand(args)
 				if command != "events" {
 					t.Fatalf("unexpected file-log access: %v", args)
+				}
+				if strings.Contains(strings.Join(rest, " "), "--tail") {
+					return nativeResponse(`{"events":[{"seq":2,"kind":"new"},{"seq":3,"kind":"newest"}]}`), nil
 				}
 				return nativeResponse(`{"events":[{"seq":1,"kind":"old"},{"seq":2,"kind":"new"},{"seq":3,"kind":"newest"}]}`), nil
 			})}

@@ -27,7 +27,10 @@ def build_parser():
             p.add_argument('--approve-tools', action='store_true')
             p.add_argument('--mode', required=True, choices=('sequential', 'parallel'))
         elif name == 'events':
-            p.add_argument('--after', type=nonnegative, default=0)
+            position = p.add_mutually_exclusive_group()
+            position.add_argument('--after', type=nonnegative, default=0)
+            if hasattr(Store, 'tail_events'):
+                position.add_argument('--tail', action='store_true', help='Return the latest events in ascending order')
             p.add_argument('--limit', type=event_limit, default=100)
         elif name == 'replan':
             p.add_argument('--message', required=True, type=nonblank)
@@ -78,7 +81,9 @@ def main(argv=None):
         elif args.command == 'tools':
             data = tool_catalog()
         elif args.command == 'events':
-            data = {'events': store.events(task_id, after=args.after, limit=args.limit)}
+            events = (store.tail_events(task_id, limit=args.limit) if getattr(args, 'tail', False)
+                      else store.events(task_id, after=args.after, limit=args.limit))
+            data = {'events': events}
         elif args.command == 'replan':
             data = store.queue_control(task_id, 'replan-'+uuid4().hex, 'replan', {'message': args.message})
         elif args.command == 'respond':

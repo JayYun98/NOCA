@@ -137,7 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--mode", required=True, choices=("sequential", "parallel"))
             command.add_argument("--approve-tools", action="store_true", help="Authorize profile tool execution for this run; otherwise actions defer for approval")
         elif name == "events":
-            command.add_argument("--after", type=nonnegative, default=0, help="Exclusive event sequence cursor")
+            position = command.add_mutually_exclusive_group()
+            position.add_argument("--after", type=nonnegative, default=0, help="Exclusive event sequence cursor")
+            position.add_argument("--tail", action="store_true", help="Return the latest events in ascending order")
             command.add_argument("--limit", type=event_limit, default=100, metavar="1..1000")
         elif name == "respond":
             command.add_argument("--request-id", required=True, type=identifier)
@@ -324,7 +326,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "list":
                 data = {"tasks": store.list_tasks()}
             elif args.command == "events":
-                data = {"events": store.events(task_id, after=args.after, limit=args.limit)}
+                events = (store.tail_events(task_id, limit=args.limit) if args.tail
+                          else store.events(task_id, after=args.after, limit=args.limit))
+                data = {"events": events}
             else:
                 data = store.read_task(task_id)
                 if args.command == "status":

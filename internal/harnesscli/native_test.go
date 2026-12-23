@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -256,6 +257,9 @@ func testNativeStartAcknowledgment(t *testing.T, dead bool) {
 
 func nativePaginationTestPage(args []string) (openshell.Result, error) {
 	_, rest := nativeTestCommand(args)
+	if slices.Contains(rest, "--tail") {
+		return openshell.Result{ExitCode: 2, Stdout: `{"ok":false,"error":{"code":"invalid_arguments","message":"unrecognized arguments: --tail"}}`}, errors.New("exit status 2")
+	}
 	after := 0
 	for i, arg := range rest {
 		if arg == "--after" {
@@ -269,6 +273,67 @@ func nativePaginationTestPage(args []string) (openshell.Result, error) {
 		items = append(items, fmt.Sprintf(`{"seq":%d,"kind":"progress","data":{}}`, n))
 	}
 	return nativeResponse(`{"events":[` + strings.Join(items, ",") + `]}`), nil
+}
+
+func TestLatestEventsBoundedRead(t *testing.T) {
+	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
+		for _, rows := range []string{`[]`, `[{"seq":9,"kind":"audit","data":{"id":1}},{"seq":40,"kind":"progress","data":{}}]`} {
+			t.Run(runtime, func(t *testing.T) {
+				calls := 0
+				client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+					calls++
+					command, rest := nativeTestCommand(args)
+					if command != "events" || !slices.Contains(rest, "--tail") || slices.Contains(rest, "--after") || nativeFlagValue(rest, "--limit") != "2" {
+						t.Fatalf("unexpected tail read: %v", args)
+					}
+					return nativeResponse(`{"events":` + rows + `}`), nil
+				})}
+				raw, err := client.Events(t.Context(), "sbx", "t1", 2, "")
+				if err != nil || calls != 1 {
+					t.Fatalf("calls=%d error=%v", calls, err)
+				}
+				client.Runtime = nativeTestRunner(func([]string) (openshell.Result, error) {
+					return nativeResponse(`{"events":` + rows + `}`), nil
+				})
+				want, err := client.Events(t.Context(), "sbx", "t1", 0, "")
+				if err != nil || string(raw) != string(want) {
+					t.Fatalf("tail=%s all=%s error=%v", raw, want, err)
+				}
+			})
+		}
+	}
+}
+
+func TestCodexEventTailArgparseFallback(t *testing.T) {
+	client := &Client{AgentRuntime: sandboxpkg.RuntimeCodex, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+		_, rest := nativeTestCommand(args)
+		if slices.Contains(rest, "--tail") {
+			return openshell.Result{ExitCode: 2, Stderr: "usage: codex-agent ...\ncodex-agent: error: unrecognized arguments: --tail\n"}, errors.New("exit status 2")
+		}
+		return nativePaginationTestPage(args)
+	})}
+	raw, err := client.Events(t.Context(), "sbx", "t1", 1, "")
+	if err != nil || !strings.Contains(string(raw), `"seq":1002`) {
+		t.Fatalf("events=%s error=%v", raw, err)
+	}
+}
+
+func TestEventTailDoesNotRetryOtherErrors(t *testing.T) {
+	for _, response := range []string{
+		`{"ok":false,"error":{"code":"invalid_arguments","message":"bad task ID"}}`,
+		`{"ok":false,"error":{"code":"task_not_found"}}`,
+		`{"ok":true,"data":{"events":[{"seq":5},{"seq":4}]}}`,
+		`{"ok":true,"data":{}}`,
+	} {
+		calls := 0
+		client := &Client{AgentRuntime: sandboxpkg.RuntimeNative, Runtime: nativeTestRunner(func([]string) (openshell.Result, error) {
+			calls++
+			return openshell.Result{Stdout: response}, nil
+		})}
+		if _, err := client.Events(t.Context(), "sbx", "t1", 2, ""); err == nil || calls != 1 {
+			t.Fatalf("response=%s calls=%d err=%v", response, calls, err)
+		}
+	}
 }
 
 func TestNativeEventsRetainLatestLimitAcrossPages(t *testing.T) {
