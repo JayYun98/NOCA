@@ -558,7 +558,7 @@ class Orchestrator:
         for _ in range(3):
             try:
                 self.store.save_progress(self.task_id, self.token,
-                                         expected_revision=self._state()["revision"],
+                                         expected_revision=self.store.task_revision(self.task_id),
                                          status=status, reason=reason, checkpoint=checkpoint, account_requests=False, **kwargs)
                 self.in_flight = checkpoint["in_flight"]
                 self.attempted = checkpoint["attempted"]

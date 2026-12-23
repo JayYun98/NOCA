@@ -631,6 +631,18 @@ with s.runner("t"):
                 db.execute("SELECT plan FROM tasks").fetchone()[0], '{"private-content":'
             )
 
+    def test_revision_tracks_concurrent_control_writes(self):
+        with self.assertRaisesRegex(StoreError, "task_not_found"):
+            self.store.task_revision("unknown")
+        with self.store.runner("t") as token:
+            rev = self.store.task_revision("t")
+            Store(self.root).queue_control("t", "pause-1", "pause")
+            with self.assertRaisesRegex(StoreError, "stale_revision"):
+                self.store.save_progress("t", token, expected_revision=rev, status="running",
+                                         model_requests=1, reason="stale")
+            self.assertEqual(self.store.read_task("t")["used_requests"], 0)
+            self.assertEqual(self.store.task_revision("t"), rev + 1)
+
     def test_invalid_execution_snapshot_fails_without_overwriting_history(self):
         with self.store.runner("t") as token:
             self.save(token, results=[self.result()], status="paused")

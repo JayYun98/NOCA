@@ -650,6 +650,13 @@ class Store:
     def _missing(cls, result):
         return [path for path in cls._artifacts(result) if not Path(path).is_file()]
 
+    def task_revision(self, task_id: str) -> int:
+        with self._connection() as db:
+            row = db.execute("SELECT revision FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if row is None:
+                raise StoreError("task_not_found")
+            return row["revision"]
+
     def read_task(self, task_id: str):
         with self._connection() as db:
             row = self._task(db, task_id)
