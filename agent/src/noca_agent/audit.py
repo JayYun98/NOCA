@@ -282,6 +282,8 @@ class _RetryModel(WrapperModel):
                                 status=getattr(error, "status_code", None), delay_seconds=round(delay, 2))
                 if not schema_retry:
                     await self.hooks.pause(delay)
+                    if time.monotonic() - started >= policy.window_seconds:
+                        raise
                     self.hooks.reserve_retry()
                 continue
             if (response.finish_reason == "content_filter"

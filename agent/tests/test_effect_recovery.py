@@ -326,6 +326,28 @@ class EffectAwareExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.error, "model_http_400")
         self.assertEqual(len(calls), 1)
 
+    async def test_retry_window_expires_while_waiting(self):
+        calls = []
+        self.settings.limits.model_retry_seconds = 2.1
+
+        def model(messages, info):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ModelHTTPError(429, "test", headers={"retry-after": "2"})
+            return self.finish(messages)
+
+        with patch("noca_agent.audit.time") as clock:
+            clock.monotonic.return_value = 0
+
+            async def late_wakeup(hooks, delay):
+                clock.monotonic.return_value = delay + 0.5
+
+            with patch("noca_agent.executor._RunHooks.pause", new=late_wakeup):
+                result = await self.run_step(model)
+        self.assertEqual(result.error, "model_http_429")
+        self.assertEqual(result.model_requests, 1)
+        self.assertEqual(len(calls), 1)
+
     async def test_retry_respects_budget_and_cancellation(self):
         def unavailable(messages, info):
             raise ModelHTTPError(503, "test", "private body")
