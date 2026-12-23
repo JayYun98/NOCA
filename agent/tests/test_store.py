@@ -440,6 +440,21 @@ with s.runner("t"):
             any(e["data"].get("reason") == "runner_lost" for e in self.store.events("t"))
         )
 
+    def test_substep_lookup_after_reopening_a_version_one_store(self):
+        with self.store.runner("t") as owner:
+            for step in ("a", "b", "b"):
+                self.store.reserve_model_request("t", owner, None, step_id=step, substep_limit=3)
+        with sqlite3.connect(self.store.path) as db:
+            db.execute("DROP INDEX IF EXISTS request_substeps")
+        store = Store(self.root, create=True)
+        with store.runner("t", recover=True) as owner:
+            self.assertEqual(store.reserve_model_request("t", owner, None, step_id="a", substep_limit=2), 2)
+            with self.assertRaisesRegex(StoreError, "substep_budget_exhausted"):
+                store.reserve_model_request("t", owner, None, step_id="b", substep_limit=2)
+            self.assertEqual(store.reserve_model_request("t", owner, None, step_id="a",
+                                                       substep_limit=6, previous_substeps=5), 6)
+        self.assertEqual(store.read_task("t")["used_requests"], 5)
+
     def test_schema_and_unknown_task_queries_do_not_initialize_storage(self):
         absent = self.root / "absent"
         with self.assertRaisesRegex(StoreError, "task_not_found"):

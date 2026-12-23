@@ -125,6 +125,12 @@ class Store:
                             "PRAGMA user_version=1",
                         ):
                             db.execute(statement)
+                    # Keep lookups bounded even when audit events dominate the task history.
+                    db.execute(
+                        "CREATE INDEX IF NOT EXISTS request_substeps ON events("
+                        "task_id, json_extract(payload, '$.step_id'), json_extract(payload, '$.substep')) "
+                        "WHERE kind='model_request_started'"
+                    )
             except OSError:
                 raise StoreError("storage_unavailable") from None
 
