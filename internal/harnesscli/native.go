@@ -369,13 +369,20 @@ func (c *Client) nativeStartArgs(ctx context.Context, target, taskID, query, run
 }
 
 func (c *Client) nativeResumeCursor(ctx context.Context, target, taskID, runsDir string, before json.RawMessage) (int, error) {
-	var task statusResponse
+	var task struct {
+		statusResponse
+		LastEventSeq json.RawMessage `json:"last_event_seq"`
+	}
 	if err := json.Unmarshal(before, &task); err != nil {
 		return 0, err
 	}
 	if task.State == "completed" || task.State == "failed" || task.State == "stopped" {
 		return 0, errors.New("terminal task cannot be resumed")
 	}
+	if seq, err := strconv.Atoi(string(task.LastEventSeq)); err == nil && seq >= 0 {
+		return seq, nil
+	}
+	// Older agents and the Codex harness omit the status cursor.
 	after := 0
 	for {
 		page, err := c.nativeEventPage(ctx, target, taskID, runsDir, after)

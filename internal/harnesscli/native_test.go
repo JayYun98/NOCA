@@ -183,6 +183,50 @@ func TestNativeStartRejectsExistingTaskBeforeLaunching(t *testing.T) {
 	}
 }
 
+func TestNativeResumeCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name, runtime, status string
+		want, pages           int
+	}{
+		{"snapshot", sandboxpkg.RuntimeNative, `{"status":"paused","last_event_seq":37}`, 37, 0},
+		{"empty", sandboxpkg.RuntimeNative, `{"status":"interrupted","last_event_seq":0}`, 0, 0},
+		{"old agent", sandboxpkg.RuntimeNative, `{"status":"paused"}`, 37, 1},
+		{"codex", sandboxpkg.RuntimeCodex, `{"status":"paused"}`, 37, 1},
+		{"negative", sandboxpkg.RuntimeNative, `{"status":"paused","last_event_seq":-1}`, 37, 1},
+		{"null", sandboxpkg.RuntimeNative, `{"status":"paused","last_event_seq":null}`, 37, 1},
+		{"invalid", sandboxpkg.RuntimeNative, `{"status":"paused","last_event_seq":"37"}`, 37, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pages := 0
+			client := &Client{AgentRuntime: tc.runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+				command, _ := nativeTestCommand(args)
+				switch command {
+				case "status":
+					return nativeResponse(tc.status), nil
+				case "events":
+					pages++
+					return nativeResponse(`{"events":[{"seq":2},{"seq":37}]}`), nil
+				}
+				t.Fatalf("unexpected command %v", args)
+				return openshell.Result{}, nil
+			})}
+			_, after, err := client.nativeStartArgs(t.Context(), "sbx", "t1", "", "")
+			if err != nil || after != tc.want || pages != tc.pages {
+				t.Fatalf("cursor=%d pages=%d err=%v", after, pages, err)
+			}
+		})
+	}
+}
+
+func TestNativeResumeRejectsTerminalSnapshot(t *testing.T) {
+	for _, state := range []string{"completed", "failed", "stopped"} {
+		before := json.RawMessage(fmt.Sprintf(`{"state":%q,"last_event_seq":37}`, state))
+		if _, err := (&Client{}).nativeResumeCursor(t.Context(), "sbx", "t1", "", before); err == nil {
+			t.Fatalf("accepted terminal state %s", state)
+		}
+	}
+}
+
 func TestNativeStartRequiresAcknowledgmentFromLaunchedProcess(t *testing.T) {
 	t.Setenv("NOCA_CREDENTIAL_ROOT", t.TempDir())
 	for _, dead := range []bool{false, true} {
