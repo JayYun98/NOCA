@@ -197,13 +197,15 @@ def read_results(root: Path) -> list[TaskResult]:
 
 def _timeline(lines: list[str], start: datetime) -> list[tuple[datetime, str]]:
     """Give each 'HH:MM:SS ...' line a full UTC time, counting a day each time the clock goes back."""
-    out, day, last = [], start.replace(hour=0, minute=0, second=0, microsecond=0), None
+    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    # The first update can already be on the day after the run started.
+    out, last = [], start - day
     for line in lines:
         m = _CLOCK.match(line)
         if not m:
             continue
         t = timedelta(hours=int(m[1]), minutes=int(m[2]), seconds=int(m[3]))
-        if last is not None and t < last:
+        if t < last:
             day += timedelta(days=1)
         last = t
         out.append((day + t, line[9:]))
