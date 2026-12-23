@@ -30,6 +30,24 @@ class StoreTests(unittest.TestCase):
         if not self.child_env.get("NOCA_TEST_INSTALLED"):
             self.child_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
 
+    def test_latest_checkpoint_after_reopening_existing_store(self):
+        self.store.create_task("other", "other task", "parallel")
+        with sqlite3.connect(self.store.path) as db:
+            db.execute("DROP INDEX IF EXISTS task_checkpoints")
+            db.executemany("INSERT INTO events(task_id,kind,payload) VALUES(?,?,?)", [
+                ("t", "progress", '{"checkpoint":{"step":1}}'),
+                ("t", "progress", '{"checkpoint":{"step":2}}'),
+                ("t", "progress", '{"checkpoint":null}'),
+                ("t", "audit", '{"checkpoint":{"step":3}}'),
+                ("other", "progress", '{"checkpoint":{"step":4}}'),
+            ])
+        self.assertEqual(Store(self.root).read_task("t")["checkpoint"], {"step": 2})
+        reopened = Store(self.root, create=True)
+        self.assertEqual(reopened.read_task("t")["checkpoint"], {"step": 2})
+        self.assertEqual(reopened.read_task("other")["checkpoint"], {"step": 4})
+        with sqlite3.connect(self.store.path) as db:
+            self.assertIn("task_checkpoints", {r[1] for r in db.execute("PRAGMA index_list(events)")})
+
     def result(self, step="s"):
         image = self.root / (step + ".png")
         image.write_bytes(b"\x89PNG\r\n\x1a\n")
