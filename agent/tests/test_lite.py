@@ -104,6 +104,18 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(lite.LiteError):
             self.store.begin_request(session, "terminal", "GET", "/status", [], None)
 
+    def test_readers_see_committed_session_while_writer_is_active(self):
+        self.store.start("one", force=False)
+        reader = lite.LiteStore(self.root, busy_timeout=0.05)
+        with sqlite3.connect(self.store.path) as writer:
+            writer.execute("UPDATE sessions SET status='interrupted' WHERE id='one'")
+            self.assertEqual(reader.running(), "one")
+            self.assertEqual(reader.status(None, limit=1)["status"], "running")
+            with self.assertRaises(lite.LiteError) as caught:
+                reader.terminate("failed")
+            self.assertEqual(caught.exception.code, "storage_busy")
+        self.assertEqual(reader.status("one", limit=1)["status"], "interrupted")
+
     def test_reads_without_a_database_create_nothing(self):
         for call in (self.store.running, lambda: self.store.status(None, limit=1),
                      lambda: self.store.terminate("succeeded")):

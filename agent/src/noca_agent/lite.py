@@ -184,20 +184,20 @@ class LiteStore:
         return self.root / "lite" / session_id
 
     @contextmanager
-    def _connection(self, *, create=False):
+    def _connection(self, *, create=False, read_only=False):
         db = None
         try:
             if create:
                 self.root.mkdir(parents=True, exist_ok=True)
             elif not self.path.is_file():
                 raise LiteError("session_not_found")
-            uri = self.path.as_uri() + ("?mode=rwc" if create else "?mode=rw")
+            uri = self.path.as_uri() + ("?mode=rwc" if create else "?mode=ro" if read_only else "?mode=rw")
             db = sqlite3.connect(uri, uri=True, timeout=self.busy_timeout, isolation_level=None)
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             if create:
                 db.execute("PRAGMA journal_mode=WAL")
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0 and create:
                 for statement in (
@@ -259,7 +259,7 @@ class LiteStore:
         return data
 
     def running(self) -> str:
-        with self._connection() as db:
+        with self._connection(read_only=True) as db:
             row = self._running(db)
             if row is None:
                 raise LiteError("no_running_session")
@@ -282,7 +282,7 @@ class LiteStore:
                        (duration_ms, status_code, error, artifact, seq))
 
     def status(self, session_id: str | None, *, limit: int) -> dict:
-        with self._connection() as db:
+        with self._connection(read_only=True) as db:
             row = (db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone() if session_id
                    else self._running(db) or db.execute(
                        "SELECT * FROM sessions ORDER BY rowid DESC LIMIT 1").fetchone())
