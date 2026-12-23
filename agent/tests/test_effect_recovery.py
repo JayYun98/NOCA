@@ -11,12 +11,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx2
 from pydantic_ai.exceptions import ContentFilterError, ModelHTTPError
-from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from noca_agent.audit import ModelRetryPolicy
 from noca_agent.clients import ServiceClients
+from noca_agent.compaction import estimated_tokens
 from noca_agent.config import Limits, load_settings
 from noca_agent.executor import execute_step, needs_approval, pending_approvals, read_only_call
 from interaction_fixtures import action_result, screenshot, type_action
@@ -257,6 +258,35 @@ class EffectAwareExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e["usage"].input_tokens for e in retries], [100, 100])
         kept = [e["usage"] for e in events if e["event"] == "model_response"]
         self.assertEqual([(u.input_tokens, u.output_tokens) for u in kept], [(300, 25)])
+
+    async def test_filtered_retries_charge_all_attempts_but_only_keep_one_context(self):
+        for retries, kept_input in ((0, 6000), (1, 6000), (2, 6000), (1, 0)):
+            with self.subTest(retries=retries, kept_input=kept_input):
+                attempts = 0
+                def model(messages, info):
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts <= retries:
+                        return ModelResponse(parts=[], finish_reason="content_filter",
+                                             usage=RequestUsage(input_tokens=7000, output_tokens=1))
+                    return ModelResponse(parts=self.finish(messages).parts, metadata={"tag": "keep"},
+                                         usage=RequestUsage(input_tokens=kept_input, output_tokens=10))
+
+                result = await self.run_step(model)
+                self.assertEqual(result.status, "completed", result.error)
+                expected = (7000 * retries + kept_input, retries + 10)
+                self.assertEqual((result.usage.input_tokens, result.usage.output_tokens), expected)
+                restored = ModelMessagesTypeAdapter.validate_json(ModelMessagesTypeAdapter.dump_json(result.history))
+                for history in (result.history, restored):
+                    index = next(i for i, message in enumerate(history) if isinstance(message, ModelResponse))
+                    response = history[index]
+                    self.assertEqual(response.metadata["tag"], "keep")
+                    self.assertEqual((response.usage.input_tokens, response.usage.output_tokens), expected)
+                    if kept_input:
+                        tail = estimated_tokens(history[index + 1:], use_usage=False)
+                        self.assertEqual(estimated_tokens(history), 6010 + tail)
+                    else:
+                        self.assertEqual(estimated_tokens(history), estimated_tokens(history, use_usage=False))
 
     async def test_filtered_usage_survives_rejected_retry(self):
         def model(messages, info):

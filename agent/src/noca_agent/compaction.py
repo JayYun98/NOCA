@@ -15,6 +15,8 @@ from pydantic_ai.messages import (
     ToolAvailabilityDeltaPart, ToolSearchReturnPart,
 )
 
+from .audit import context_tokens
+
 
 SUMMARY_PREFIX = 'Historical summary of the older prefix only'
 # Providers cap request size (Anthropic: 32 MB encoded). Screenshots of video or
@@ -197,14 +199,14 @@ def estimated_tokens(messages, *, use_usage=True):
     # inserted summary is newer than retained responses, invalidating their usage.
     for index in range(len(messages) - 1, -1, -1):
         response = messages[index]
-        if isinstance(response, ModelResponse) and response.usage.input_tokens:
+        if isinstance(response, ModelResponse) and (tokens := context_tokens(response)):
             if not any(isinstance(m, ModelRequest) and any(
                     isinstance(p, UserPromptPart) and p.timestamp > response.timestamp for p in m.parts)
                        for m in messages[:index]):
                 tail = (size(ModelMessagesTypeAdapter.dump_python(messages[index+1:], mode='json')) + 2) // 3
                 # Re-estimating the entire image history can nearly double the
                 # measured input and trigger repeated premature summaries.
-                return response.usage.input_tokens + response.usage.output_tokens + tail
+                return tokens + tail
             break
     return estimate
 

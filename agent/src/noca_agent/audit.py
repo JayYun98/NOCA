@@ -33,6 +33,16 @@ AUTH_RETRY_SECONDS = 15
 # A gateway content filter can block a response that a repeated request lets through. Retry the
 # same request a few times before letting the block fail the call.
 CONTENT_FILTER_RETRIES = 2
+_CONTEXT_TOKENS = "noca_context_tokens"
+
+
+def context_tokens(response) -> int:
+    """Tokens in the retained exchange, or zero without a measured input."""
+    usage = response.usage
+    if not usage.input_tokens:
+        return 0
+    tokens = (response.metadata or {}).get(_CONTEXT_TOKENS, usage.input_tokens + usage.output_tokens)
+    return tokens if type(tokens) is int and tokens > 0 else 0
 
 
 def transient_model_error(error: Exception) -> bool:
@@ -292,5 +302,8 @@ class _RetryModel(WrapperModel):
                                 delay_seconds=0, usage=response.usage)
                 self.hooks.reserve_retry()
                 continue
-            # A filtered response still used tokens: charge them to the response that is kept.
-            return replace(response, usage=response.usage + discarded) if discarded.has_values() else response
+            if not discarded.has_values():
+                return response
+            # The SDK charges the aggregate usage. Keep the last attempt's size across resumes.
+            metadata = {**(response.metadata or {}), _CONTEXT_TOKENS: context_tokens(response)}
+            return replace(response, usage=response.usage + discarded, metadata=metadata)
