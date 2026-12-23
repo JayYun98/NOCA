@@ -23,6 +23,30 @@ Unchanged `grep`, `bash`, and `libseccomp2` are excluded;
 an added dependency such as `libexpat1` is included. The agent's own Apache-2.0 code is under `agent/`.
 Build-only tools and development packages are excluded from the runtime summary.
 
+## Released image SBOMs
+
+Generate a separate SPDX 2.3 JSON SBOM for each platform using the platform
+manifest digest from the release's `agent-image.json`. For v0.0.1, that file is
+in the [GitHub Release](https://github.com/NVIDIA/NOCA/releases/tag/v0.0.1).
+The [v0.0.1 SBOM index](https://github.com/NVIDIA/NOCA/releases/download/v0.0.1/sboms.json)
+lists both public SPDX assets. Use Syft 1.57.1 to scan the registry reference
+by digest so the SBOM identifies the exact image the scanner read.
+
+```bash
+arch=amd64
+digest=$(jq -er --arg arch "$arch" '.platforms[$arch]' agent-image.json)
+SYFT_CHECK_FOR_APP_UPDATE=false syft "registry:ghcr.io/nvidia/noca@$digest" \
+  --platform "linux/$arch" --select-catalogers +rust-cargo-lock-cataloger \
+  -q -o "spdx-json=noca-linux-$arch-${digest#sha256:}.spdx.json"
+```
+
+Repeat with `arch=arm64`. Verify that the SPDX document's `DESCRIBES` target
+has the platform SHA-256 digest. The release asset index `sboms.json` records
+the platform, digest-pinned image reference, SPDX filename, and SHA-256
+checksum of the SPDX file. Publish the SPDX files and index together after
+release review. Versioned SBOMs describe the full scanned image. The inventory
+below records additions to the base image and their license and source evidence.
+
 ## Package licenses and notices
 
 | Record | Content |
