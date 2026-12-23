@@ -190,9 +190,12 @@ def estimated_tokens(messages, *, use_usage=True):
         if isinstance(value, list):
             return sum(map(size, value))
         return len(json.dumps(value, ensure_ascii=False).encode())
-    estimate = (size(ModelMessagesTypeAdapter.dump_python(messages, mode='json')) + 2) // 3
+
+    def estimate(parts):
+        return (size(ModelMessagesTypeAdapter.dump_python(parts, mode='json')) + 2) // 3
+
     if not use_usage:
-        return estimate
+        return estimate(messages)
     # Anchor to actual provider usage, plus newly appended results. An
     # inserted summary is newer than retained responses, invalidating their usage.
     for index in range(len(messages) - 1, -1, -1):
@@ -201,12 +204,11 @@ def estimated_tokens(messages, *, use_usage=True):
             if not any(isinstance(m, ModelRequest) and any(
                     isinstance(p, UserPromptPart) and p.timestamp > response.timestamp for p in m.parts)
                        for m in messages[:index]):
-                tail = (size(ModelMessagesTypeAdapter.dump_python(messages[index+1:], mode='json')) + 2) // 3
                 # Re-estimating the entire image history can nearly double the
                 # measured input and trigger repeated premature summaries.
-                return response.usage.input_tokens + response.usage.output_tokens + tail
+                return response.usage.input_tokens + response.usage.output_tokens + estimate(messages[index+1:])
             break
-    return estimate
+    return estimate(messages)
 
 
 def image_bytes(messages):
