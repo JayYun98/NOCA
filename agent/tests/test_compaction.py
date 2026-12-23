@@ -112,6 +112,50 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ModelRetry):
             read_archive(self.root, link.name)
 
+    def test_paged_recall_reuses_text_but_rechecks_the_archive(self):
+        from unittest.mock import patch
+        from pydantic_ai import ModelRetry
+        from noca_agent.compaction import ArchiveReader
+
+        path = self.root / ("context-" + "f" * 32 + ".json")
+
+        def write(letter):
+            path.write_bytes(ModelMessagesTypeAdapter.dump_json([
+                ModelRequest(parts=[UserPromptPart(letter * 13000)])]))
+
+        write("가")
+        reader = ArchiveReader(self.root)
+        with patch.object(ModelMessagesTypeAdapter, "validate_json",
+                          wraps=ModelMessagesTypeAdapter.validate_json) as decode:
+            first = reader.read(path.name)
+            second = reader.read(path.name, 0, first["next_offset"])
+            self.assertIn("가" * 6000, second["content"])
+            self.assertEqual(decode.call_count, 1)
+        path.rename(self.root / "old")
+        write("나")
+        self.assertIn("나" * 6000, reader.read(path.name, 0, 6000)["content"])
+        path.unlink()
+        with self.assertRaises(ModelRetry):
+            reader.read(path.name)
+        path.symlink_to(self.root / "old")
+        with self.assertRaises(ModelRetry):
+            reader.read(path.name)
+
+    def test_paged_recall_does_not_cache_unbounded_text(self):
+        from unittest.mock import patch
+        from noca_agent.compaction import ArchiveReader
+
+        path = self.root / ("context-" + "d" * 32 + ".json")
+        path.write_bytes(ModelMessagesTypeAdapter.dump_json([
+            ModelRequest(parts=[UserPromptPart("x" * 300000)])]))
+        reader = ArchiveReader(self.root)
+        with patch.object(ModelMessagesTypeAdapter, "validate_json",
+                          wraps=ModelMessagesTypeAdapter.validate_json) as decode:
+            first = reader.read(path.name)
+            second = reader.read(path.name, 0, first["next_offset"])
+            self.assertEqual(second["content"], "x" * 6000)
+            self.assertEqual(decode.call_count, 2)
+
     def test_recall_does_not_return_binary_payloads(self):
         archive = self.root / ('context-' + 'c' * 32 + '.json')
         archive.write_bytes(ModelMessagesTypeAdapter.dump_json([ModelRequest(parts=[
