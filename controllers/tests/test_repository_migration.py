@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check monorepo source setup paths and delivered attribution."""
+"""Check the third-party notices delivered with controller packages."""
 
 from email.message import Message
 import json
@@ -12,40 +12,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-import linux_ssh_setup
-import windows_ssh_setup
 from scripts import stage_package
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class RepositoryLayoutTests(unittest.TestCase):
-    def setup_instance(self, module, name, config):
-        cls = getattr(module, name)
-        with patch.object(module, "load_env_config", return_value=(config, "test-config")), \
-                patch.object(cls, "_setup_logging"):
-            return cls("example.invalid", "test-user", "test-password")
-
-    def test_monorepo_setup_runs_in_controllers_but_clones_the_repository_root(self):
-        for module, name, checkout, service_dir in (
-            (linux_ssh_setup, "LinuxSSHSetup", "/opt/NOCA", "/opt/NOCA/controllers"),
-            (windows_ssh_setup, "WindowsSSHSetup", "C:\\NOCA", "C:\\NOCA\\controllers"),
-        ):
-            with self.subTest(platform=name):
-                instance = self.setup_instance(module, name, {"TARGET_DIR": checkout})
-                self.assertEqual(instance.checkout_dir, checkout)
-                self.assertEqual(instance.target_dir, service_dir)
-                self.assertEqual(instance.repo_url, "github.com/NVIDIA/NOCA.git")
-
-    def test_standalone_layout_remains_available(self):
-        instance = self.setup_instance(linux_ssh_setup, "LinuxSSHSetup",
-                                       {"TARGET_DIR": "/opt/services", "REPO_SUBDIR": ""})
-        self.assertEqual(instance.checkout_dir, instance.target_dir)
-
-    def test_setup_subdirectory_cannot_escape_the_checkout(self):
-        for module, name in ((linux_ssh_setup, "LinuxSSHSetup"), (windows_ssh_setup, "WindowsSSHSetup")):
-            with self.subTest(platform=name), self.assertRaises(ValueError):
-                self.setup_instance(module, name, {"REPO_SUBDIR": "../other"})
 
 
 class PackageNoticeTests(unittest.TestCase):

@@ -267,5 +267,5 @@ Inspect `logs/computer_controller.log`, `logs/browser_controller.log`, `logs/ter
 | Computer refuses a previously valid state | Check expiry, root/worker generation, epochs, focus/geometry changes, and cleanup; take a fresh observation. |
 
 Native diagnosis and fixture procedures are detailed in the platform guides
-linked from [computer execution](computer.md). Source SSH setup has additional
-host-environment side effects described in [SSH-accessible targets](../README_SSH.md).
+linked from [computer execution](computer.md). For remote deployment and
+startup, see [SSH-accessible targets](../README_SSH.md).
