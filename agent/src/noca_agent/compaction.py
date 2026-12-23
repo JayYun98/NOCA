@@ -179,7 +179,7 @@ def read_archive(artifacts: Path, archive_id: str, message_index: int = 0,
             'historical': True}
 
 
-def estimated_tokens(messages, *, use_usage=True):
+def _estimated_size(messages):
     # Binary image size is not its model token cost. Keep a conservative media
     # allowance rather than counting base64 bytes as text. This is still a heuristic.
     def size(value):
@@ -190,7 +190,11 @@ def estimated_tokens(messages, *, use_usage=True):
         if isinstance(value, list):
             return sum(map(size, value))
         return len(json.dumps(value, ensure_ascii=False).encode())
-    estimate = (size(ModelMessagesTypeAdapter.dump_python(messages, mode='json')) + 2) // 3
+    return size(ModelMessagesTypeAdapter.dump_python(messages, mode='json'))
+
+
+def estimated_tokens(messages, *, use_usage=True):
+    estimate = (_estimated_size(messages) + 2) // 3
     if not use_usage:
         return estimate
     # Anchor to actual provider usage, plus newly appended results. An
@@ -201,7 +205,7 @@ def estimated_tokens(messages, *, use_usage=True):
             if not any(isinstance(m, ModelRequest) and any(
                     isinstance(p, UserPromptPart) and p.timestamp > response.timestamp for p in m.parts)
                        for m in messages[:index]):
-                tail = (size(ModelMessagesTypeAdapter.dump_python(messages[index+1:], mode='json')) + 2) // 3
+                tail = (_estimated_size(messages[index+1:]) + 2) // 3
                 # Re-estimating the entire image history can nearly double the
                 # measured input and trigger repeated premature summaries.
                 return response.usage.input_tokens + response.usage.output_tokens + tail
@@ -314,9 +318,21 @@ class ExecutorCompaction:
         target = self.threshold * .65
         media_target = self.max_image_bytes * .5
         first = without_handoffs(messages[0])
-        cut = next((cut for cut in cuts
-                    if estimated_tokens([first, *messages[cut:]], use_usage=False) < target * .8
-                    and image_bytes([first, *messages[cut:]]) < media_target), None)
+        # Grow the retained suffix one complete transaction at a time. Both costs
+        # are additive; round only the combined size, not the individual pieces.
+        size = _estimated_size([first])
+        retained_media = image_bytes([first])
+        end = len(messages)
+        cut = None
+        for candidate in reversed(cuts):
+            block = messages[candidate:end]
+            retained_media += image_bytes(block)
+            if retained_media >= media_target:
+                break
+            size += _estimated_size(block)
+            if (size + 2) // 3 >= target * .8:
+                break
+            cut = end = candidate
         if cut is None:
             return (media > self.max_image_bytes and self.prune_images(messages, before, media)
                     ) or skip('context_compaction_insufficient')
