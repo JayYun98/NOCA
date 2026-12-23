@@ -533,6 +533,42 @@ func TestAnthropicTranslator_TranslateResponse_ToolUse(t *testing.T) {
 	}
 }
 
+func TestAnthropicTranslator_TranslateResponse_LargeToolArguments(t *testing.T) {
+	input := []byte(`{"stop_reason":"tool_use","content":[
+		{"type":"tool_use","id":"id","name":"pick","input":{"targets":[9007199254740992,9007199254740993]}}
+	],"usage":{"input_tokens":10,"output_tokens":2}}`)
+	translator := &AnthropicTranslator{}
+	out, err := translator.TranslateResponse(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(out, &body); err != nil {
+		t.Fatal(err)
+	}
+	choice := body["choices"].([]any)[0].(map[string]any)
+	message := choice["message"].(map[string]any)
+	call := message["tool_calls"].([]any)[0].(map[string]any)
+	args := call["function"].(map[string]any)["arguments"].(string)
+	var parsed struct{ Targets []int64 }
+	if err := json.Unmarshal([]byte(args), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(parsed.Targets, []int64{9007199254740992, 9007199254740993}) {
+		t.Errorf("wrong tool arguments: %s", args)
+	}
+	usage := body["usage"].(map[string]any)
+	if usage["prompt_tokens"] != 10.0 || usage["completion_tokens"] != 2.0 || usage["total_tokens"] != 12.0 {
+		t.Errorf("wrong usage: %v", usage)
+	}
+}
+
+func TestAnthropicTranslator_TranslateResponse_RejectsTrailingJSON(t *testing.T) {
+	if _, err := (&AnthropicTranslator{}).TranslateResponse([]byte(`{"content":[]} {}`)); err == nil {
+		t.Fatal("accepted a second response object")
+	}
+}
+
 func TestAnthropicTranslator_StopReasonMapping(t *testing.T) {
 	cases := []struct {
 		in   string
