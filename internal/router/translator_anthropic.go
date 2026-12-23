@@ -36,7 +36,9 @@ func (t *AnthropicTranslator) TranslateRequest(body []byte, route Route, provide
 	if err := convertAnthropicMessageContent(payload); err != nil {
 		return TranslatedRequest{}, err
 	}
-	renameAnthropicStopSequences(payload)
+	if err := convertAnthropicStopSequences(payload); err != nil {
+		return TranslatedRequest{}, err
+	}
 	convertAnthropicTools(payload)
 	if err := convertAnthropicToolChoice(payload); err != nil {
 		return TranslatedRequest{}, err
@@ -244,11 +246,23 @@ func convertAnthropicContentBlocks(content []any) []any {
 	return converted
 }
 
-func renameAnthropicStopSequences(payload map[string]any) {
-	if stop, ok := payload["stop"]; ok {
+func convertAnthropicStopSequences(payload map[string]any) error {
+	switch stop := payload["stop"].(type) {
+	case nil:
+	case string:
+		payload["stop_sequences"] = []string{stop}
+	case []any:
+		for _, value := range stop {
+			if _, ok := value.(string); !ok {
+				return fmt.Errorf("anthropic translator: stop array must contain only strings")
+			}
+		}
 		payload["stop_sequences"] = stop
-		delete(payload, "stop")
+	default:
+		return fmt.Errorf("anthropic translator: stop must be a string or an array of strings")
 	}
+	delete(payload, "stop")
+	return nil
 }
 
 func convertAnthropicTools(payload map[string]any) {
