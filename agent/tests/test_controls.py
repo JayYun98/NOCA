@@ -276,6 +276,25 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["request_id"], first["request_id"])
         self.assertEqual(final["task_status"], "stopped")
 
+    async def test_stop_during_failed_target_revalidation_is_applied(self):
+        self.question = "Which release?"
+        first = await self.invoke(approve=True)
+        self.answer(first, {"answer": "release A"})
+
+        async def stop_during_snapshot(request):
+            self.assertEqual(request.url.path, "/operation/state")
+            stop = await control_task(Store(self.settings.state_dir), "t", "stop")
+            self.assertEqual(stop["status"], "pending")
+            return httpx2.Response(503)
+
+        self.service = stop_during_snapshot
+        state = await self.invoke(resume=True, approve=True)
+        self.assertEqual(state["status"], "stopped")
+        self.assertEqual({r["kind"]: r["status"] for r in state["requests"]},
+                         {"input": "superseded", "stop": "applied"})
+        self.assertEqual(state["used_requests"], first["used_requests"])
+        self.assertFalse(self.actions)
+
     async def test_unavailable_target_preserves_unconsumed_approval(self):
         first = await self.invoke()
         self.answer(first, {"decision": "approve"})
