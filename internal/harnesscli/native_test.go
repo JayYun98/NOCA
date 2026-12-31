@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,6 +129,35 @@ func testSharedStoreProtocol(t *testing.T, agentRuntime string) {
 		if calls[i] != expected {
 			t.Errorf("call=%q, want=%q", calls[i], expected)
 		}
+	}
+}
+
+func TestTaskMessagesStartingWithDash(t *testing.T) {
+	for _, runtime := range []string{sandboxpkg.RuntimeNative, sandboxpkg.RuntimeCodex} {
+		t.Run(runtime, func(t *testing.T) {
+			var calls [][]string
+			client := &Client{AgentRuntime: runtime, Runtime: nativeTestRunner(func(args []string) (openshell.Result, error) {
+				command, rest := nativeTestCommand(args)
+				calls = append(calls, append([]string{command}, rest...))
+				return nativeResponse(`{}`), nil
+			})}
+			if err := client.Inject(t.Context(), "sbx", "t1", "-o", ""); err != nil {
+				t.Fatal(err)
+			}
+			for _, answer := range []string{"--verbose", "--message"} {
+				if err := client.Respond(t.Context(), "sbx", "t1", "r1", answer, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := [][]string{
+				{"replan", "--task-id", "t1", "--message=-o"},
+				{"respond", "--task-id", "t1", "--request-id", "r1", "--answer=--verbose"},
+				{"respond", "--task-id", "t1", "--request-id", "r1", "--answer=--message"},
+			}
+			if !slices.EqualFunc(calls, want, slices.Equal[[]string]) {
+				t.Fatalf("agent argv = %q, want %q", calls, want)
+			}
+		})
 	}
 }
 
