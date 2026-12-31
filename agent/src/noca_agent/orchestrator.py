@@ -328,6 +328,10 @@ class Orchestrator:
                     self.clients.browser_session_id = None
                     await self._prepare_recovery("browser_session_lost", [])
                     return self._state()
+                if any(r["kind"] == "stop" for r in self._controls()):
+                    await self._handle_controls()
+                    await self._release_browser()
+                    return self._state()
                 raise StoreError("target_revalidation_failed", retryable=True) from error
             if self.recovery:
                 row = next(r for r in state["requests"] if r["id"] == self.recovery["request_id"])
