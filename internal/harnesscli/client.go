@@ -133,12 +133,12 @@ func (c *Client) Stop(ctx context.Context, target, taskID, runsDir string) error
 }
 
 func (c *Client) Inject(ctx context.Context, target, taskID, message, runsDir string) error {
-	_, err := c.execHarness(ctx, target, 30, runsDir, "inject", taskIDFlag, taskID, "--message", message)
+	_, err := c.execHarness(ctx, target, 30, runsDir, "inject", taskIDFlag, taskID, "--message="+message)
 	return err
 }
 
 func (c *Client) Respond(ctx context.Context, target, taskID, requestID, message, runsDir string) error {
-	_, err := c.execHarness(ctx, target, 30, runsDir, "respond", taskIDFlag, taskID, "--request-id", requestID, "--message", message)
+	_, err := c.execHarness(ctx, target, 30, runsDir, "respond", taskIDFlag, taskID, "--request-id", requestID, "--answer="+message)
 	return err
 }
 

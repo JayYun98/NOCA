@@ -124,7 +124,7 @@ func testSharedStoreProtocol(t *testing.T, agentRuntime string) {
 	if !strings.Contains(string(raw), `"state":"completed"`) || !strings.Contains(string(raw), `"original_query":"original query"`) {
 		t.Fatal(string(raw))
 	}
-	want := []string{"replan --task-id t1 --message new context", "respond --task-id t1 --request-id r1 --answer answer", "respond --task-id t1 --request-id r2 --decision approve"}
+	want := []string{"replan --task-id t1 --message=new context", "respond --task-id t1 --request-id r1 --answer=answer", "respond --task-id t1 --request-id r2 --decision approve"}
 	for i, expected := range want {
 		if calls[i] != expected {
 			t.Errorf("call=%q, want=%q", calls[i], expected)

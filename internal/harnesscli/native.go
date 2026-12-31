@@ -205,12 +205,6 @@ func nativeCommandArgs(args []string) []string {
 	switch args[0] {
 	case "inject":
 		argv[0] = "replan"
-	case "respond":
-		for i, arg := range argv {
-			if arg == "--message" {
-				argv[i] = "--answer"
-			}
-		}
 	case "feedback":
 		argv = append([]string{"status"}, args[2:]...)
 		if args[1] == "show" {

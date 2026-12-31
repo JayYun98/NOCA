@@ -379,7 +379,7 @@ func TestTaskInjectPrintsInjected(t *testing.T) {
 	}
 
 	got := strings.Join(fakeRuntime.args, " ")
-	if !strings.Contains(got, "python3 /app/run_with_harness.py --config /app/config/config.toml --state-dir /app/.noca_runs replan --task-id task-1 --message Use Browser 1 for docs") {
+	if !strings.Contains(got, "python3 /app/run_with_harness.py --config /app/config/config.toml --state-dir /app/.noca_runs replan --task-id task-1 --message=Use Browser 1 for docs") {
 		t.Fatalf("args = %q", got)
 	}
 	if got := stdout.String(); got != "Injected\n" {
@@ -408,7 +408,7 @@ func TestTaskRespondPrintsResponded(t *testing.T) {
 	}
 
 	got := strings.Join(fakeRuntime.args, " ")
-	if !strings.Contains(got, "python3 /app/run_with_harness.py --config /app/config/config.toml --state-dir /app/.noca_runs respond --task-id task-1 --request-id req-1 --answer Use the overview page") {
+	if !strings.Contains(got, "python3 /app/run_with_harness.py --config /app/config/config.toml --state-dir /app/.noca_runs respond --task-id task-1 --request-id req-1 --answer=Use the overview page") {
 		t.Fatalf("args = %q", got)
 	}
 	if got := stdout.String(); got != "Responded\n" {
