@@ -450,7 +450,7 @@ func TestProxy_XNOCAModelHeader(t *testing.T) {
 		Listen: "127.0.0.1:8090",
 		Routes: map[string]Route{
 			"noca/reasoning": {Provider: "p", Model: "claude-opus", Timeout: 60},
-			"noca/general":   {Provider: "p", Model: "nemotron", Timeout: 60},
+			"noca/general":      {Provider: "p", Model: "nemotron", Timeout: 60},
 		},
 		Providers: map[string]Provider{
 			"p": {Type: "openai", BaseURL: upstream.URL, APIKeyEnv: "HDR_KEY"},

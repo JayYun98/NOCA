@@ -120,6 +120,15 @@ func TestOpenAITranslator_TranslateRequest_ResponsesKeepsResponsesPath(t *testin
 	}
 }
 
+func TestOpenAITranslator_RequiresSingleObject(t *testing.T) {
+	for _, body := range []string{"null", "{} {}", "{} trailing"} {
+		_, err := (&OpenAITranslator{}).TranslateRequest([]byte(body), Route{}, Provider{Type: "local", BaseURL: "http://localhost"}, "/v1/chat/completions")
+		if err == nil {
+			t.Errorf("accepted invalid request %q", body)
+		}
+	}
+}
+
 func TestOpenAITranslator_TranslateResponse(t *testing.T) {
 	translator := &OpenAITranslator{}
 

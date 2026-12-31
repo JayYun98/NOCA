@@ -503,15 +503,26 @@ func readJSONPayload(w http.ResponseWriter, r *http.Request) ([]byte, map[string
 		writeError(w, http.StatusBadRequest, "bad_request", "failed to read request body (max 25MB)")
 		return nil, nil, false
 	}
-	var payload map[string]any
-	// Token IDs must be checked as integers before any float rounding.
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := decoder.Decode(&payload); err != nil || len(bytes.Trim(body[decoder.InputOffset():], " \n\r\t")) != 0 {
+	payload, err := decodeRequestObject(body)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "request body must be valid JSON")
 		return nil, nil, false
 	}
 	return body, payload, true
+}
+
+// Preserve integer token IDs and other numeric fields through validation and model rewrites.
+func decodeRequestObject(body []byte) (map[string]any, error) {
+	var payload map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload == nil || len(bytes.Trim(body[decoder.InputOffset():], " \n\r\t")) != 0 {
+		return nil, errors.New("expected a single JSON object")
+	}
+	return payload, nil
 }
 
 func modelAliasFromRequest(r *http.Request, payload map[string]any) string {

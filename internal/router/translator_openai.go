@@ -12,8 +12,8 @@ import (
 type OpenAITranslator struct{}
 
 func (t *OpenAITranslator) TranslateRequest(body []byte, route Route, provider Provider, path string) (TranslatedRequest, error) {
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
+	payload, err := decodeRequestObject(body)
+	if err != nil {
 		return TranslatedRequest{}, fmt.Errorf("openai translator: unmarshal request body: %w", err)
 	}
 
