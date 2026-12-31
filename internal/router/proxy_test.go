@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -265,6 +266,44 @@ func TestProxy_RoutesToMockUpstream(t *testing.T) {
 	}
 }
 
+func TestProxy_LocalModelRewritePreservesIntegers(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer upstream.Close()
+	cfg := emptyConfig()
+	cfg.Routes["alias"] = Route{Provider: "p", Model: "upstream"}
+	cfg.Providers["p"] = Provider{Type: "local", BaseURL: upstream.URL}
+
+	w := postJSON(newTestProxy(cfg), "/v1/chat/completions", `{
+		"model":"alias", "messages":[{"role":"user","content":"Pick an ID"}],
+		"seed":9007199254740993,
+		"response_format":{"type":"json_schema","json_schema":{"name":"pick",
+			"schema":{"type":"object","properties":{"id":{"type":"integer","enum":[9007199254740992,9007199254740993]}}}}}
+	}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	var got struct {
+		Model  string
+		Seed   int64
+		Format struct {
+			JSONSchema struct {
+				Schema struct {
+					Properties map[string]struct{ Enum []int64 }
+				}
+			} `json:"json_schema"`
+		} `json:"response_format"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	ids := got.Format.JSONSchema.Schema.Properties["id"].Enum
+	if got.Model != "upstream" || got.Seed != 9007199254740993 || !slices.Equal(ids, []int64{9007199254740992, 9007199254740993}) {
+		t.Fatalf("forwarded model=%q seed=%d enum=%v", got.Model, got.Seed, ids)
+	}
+}
+
 func TestProxy_ResponsesRoutesToResponsesUpstream(t *testing.T) {
 	var gotPath, gotModel string
 	var gotPayload map[string]any
@@ -411,7 +450,7 @@ func TestProxy_XNOCAModelHeader(t *testing.T) {
 		Listen: "127.0.0.1:8090",
 		Routes: map[string]Route{
 			"noca/reasoning": {Provider: "p", Model: "claude-opus", Timeout: 60},
-			"noca/general":      {Provider: "p", Model: "nemotron", Timeout: 60},
+			"noca/general":   {Provider: "p", Model: "nemotron", Timeout: 60},
 		},
 		Providers: map[string]Provider{
 			"p": {Type: "openai", BaseURL: upstream.URL, APIKeyEnv: "HDR_KEY"},
